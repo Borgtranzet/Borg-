@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BORJ Transit | لوحة التحكم</title><link rel="stylesheet" href="/static/styles.css"></head>
+<body><main class="shell">
+<header><div><p class="eyebrow">شركة BORJ للنقل الداخلي</p><h1>لوحة التحكم</h1></div><span class="live">● النظام يعمل</span></header>
+<section class="stats"><article><span>المسارات</span><strong>{{ routes|length }}</strong></article><article><span>الحافلات</span><strong>{{ buses|length }}</strong></article><article><span>البطاقات</span><strong>{{ cards|length }}</strong></article><article><span>الرحلات</span><strong>{{ trips|length }}</strong></article></section>
+<section class="grid"><article class="panel"><h2>المسارات</h2>{% if routes %}<table><thead><tr><th>الاسم</th><th>من</th><th>إلى</th><th>الأجرة</th></tr></thead><tbody>{% for item in routes %}<tr><td>{{ item.name }}</td><td>{{ item.origin }}</td><td>{{ item.destination }}</td><td>{{ "%.0f"|format(item.fare) }}</td></tr>{% endfor %}</tbody></table>{% else %}<p class="empty">لا توجد مسارات بعد</p>{% endif %}</article>
+<article class="panel"><h2>البطاقات الإلكترونية</h2>{% if cards %}<table><thead><tr><th>الاسم</th><th>NFC</th><th>الرصيد</th></tr></thead><tbody>{% for item in cards %}<tr><td>{{ item.holder_name }}</td><td>{{ item.nfc_uid }}</td><td>{{ "%.0f"|format(item.balance) }} ل.س</td></tr>{% endfor %}</tbody></table>{% else %}<p class="empty">لا توجد بطاقات بعد</p>{% endif %}</article></section>
+<section class="actions"><a href="/docs" target="_blank">توثيق واجهات API</a><a href="/api/dashboard" target="_blank">إحصاءات JSON</a></section>
+</main></body></html>
