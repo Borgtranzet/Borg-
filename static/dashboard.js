@@ -18,6 +18,15 @@ async function request(path, method, data) {
   return result;
 }
 
+async function readRecords(path) {
+  const response = await fetch(path);
+  const result = await response.json();
+  if (!response.ok) {
+    throw new Error(result.detail || "تعذر تحميل بيانات النماذج");
+  }
+  return result;
+}
+
 function formValues(form) {
   return Object.fromEntries(new FormData(form).entries());
 }
@@ -40,23 +49,12 @@ function bindForm(id, buildPayload, successMessage) {
   });
 }
 
-async function loadOptions(path, selector, getLabel, emptyLabel) {
-  const select = document.querySelector(selector);
-  const response = await fetch(path);
-  if (!response.ok) throw new Error("تعذر تحميل بيانات النماذج");
-  const records = await response.json();
-  select.replaceChildren(new Option(emptyLabel, ""));
-  for (const record of records) {
-    select.add(new Option(getLabel(record), record.id));
-  }
-}
-
 async function initialize() {
   try {
     const [routes, buses, cards] = await Promise.all([
-      fetch("/api/routes").then((response) => response.json()),
-      fetch("/api/buses").then((response) => response.json()),
-      fetch("/api/cards").then((response) => response.json()),
+      readRecords("/api/routes"),
+      readRecords("/api/buses"),
+      readRecords("/api/cards"),
     ]);
     const routeSelect = document.querySelector('#bus-form select[name="route_id"]');
     routeSelect.replaceChildren(new Option("اختر مسارًا", ""));
@@ -91,10 +89,7 @@ bindForm("#card-form", {
   path: "/api/cards",
   data: (values) => values,
 }, "تم إصدار البطاقة.");
-bindForm("#topup-form", {
-  path: null,
-  data: (values) => ({ amount: Number(values.amount) }),
-}, "تم شحن البطاقة.");
+
 document.querySelector("#topup-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.currentTarget;
@@ -111,6 +106,7 @@ document.querySelector("#topup-form").addEventListener("submit", async (event) =
     button.disabled = false;
   }
 });
+
 bindForm("#trip-form", {
   path: "/api/trips",
   data: (values) => ({ ...values, bus_id: Number(values.bus_id) }),

@@ -3,12 +3,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
 
-from app.database import Base
 from app.main import create_app
 
 
 @pytest.fixture
-
 def client():
     test_engine = create_engine(
         "sqlite://",
@@ -83,8 +81,8 @@ def test_routes_cards_topups_and_trip_charge(client):
 def test_duplicate_card_and_bus_are_conflicts(client):
     route = client.post("/api/routes", json={
         "name": "مسار تجريبي",
-        "origin": "أ",
-        "destination": "ب",
+        "origin": "المدينة",
+        "destination": "المحطة",
         "fare": 300,
     }).json()
     bus_payload = {"plate_number": "RQA-202", "route_id": route["id"]}
@@ -99,8 +97,8 @@ def test_duplicate_card_and_bus_are_conflicts(client):
 def test_invalid_values_and_missing_records(client):
     invalid_route = client.post("/api/routes", json={
         "name": "مسار",
-        "origin": "أ",
-        "destination": "ب",
+        "origin": "المدينة",
+        "destination": "المحطة",
         "fare": -1,
     })
     assert invalid_route.status_code == 422
