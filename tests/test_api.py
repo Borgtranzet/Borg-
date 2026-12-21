@@ -1,26 +1,113 @@
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
 
-from app.main import app
+from app.database import Base
+from app.main import create_app
 
-client = TestClient(app)
+
+@pytest.fixture
+
+def client():
+    test_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    test_app = create_app(test_engine)
+    with TestClient(test_app) as test_client:
+        yield test_client
+    test_engine.dispose()
 
 
-def test_health():
+def test_health_and_dashboard(client):
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+    dashboard = client.get("/")
+    assert dashboard.status_code == 200
+    assert "لوحة التحكم" in dashboard.text
 
 
-def test_dashboard():
-    assert client.get("/").status_code == 200
+def test_routes_cards_topups_and_trip_charge(client):
+    route_response = client.post("/api/routes", json={
+        "name": "المركز - النهضة",
+        "origin": "المركز",
+        "destination": "النهضة",
+        "fare": 500,
+    })
+    assert route_response.status_code == 201
+    route = route_response.json()
+
+    bus_response = client.post("/api/buses", json={
+        "plate_number": "RQA-101",
+        "route_id": route["id"],
+    })
+    assert bus_response.status_code == 201
+    bus = bus_response.json()
+
+    card_response = client.post("/api/cards", json={
+        "nfc_uid": "TEST-NFC-001",
+        "holder_name": "راكب تجريبي",
+    })
+    assert card_response.status_code == 201
+    card = card_response.json()
+
+    insufficient = client.post("/api/trips", json={
+        "card_uid": card["nfc_uid"],
+        "bus_id": bus["id"],
+    })
+    assert insufficient.status_code == 402
+
+    topup = client.post(f"/api/cards/{card['id']}/topup", json={"amount": 1200})
+    assert topup.status_code == 201
+    trip = client.post("/api/trips", json={
+        "card_uid": card["nfc_uid"],
+        "bus_id": bus["id"],
+    })
+    assert trip.status_code == 201
+    assert trip.json()["fare"] == 500
+
+    cards = client.get("/api/cards").json()
+    assert cards[0]["balance"] == 700
+    stats = client.get("/api/dashboard").json()
+    assert stats["routes"] == 1
+    assert stats["buses"] == 1
+    assert stats["cards"] == 1
+    assert stats["trips"] == 1
+    assert stats["topup_total"] == 1200
+    assert stats["revenue"] == 500
 
 
-def test_create_card_route_and_trip():
-    route = client.post("/api/routes", json={"name":"المركز-النهضة","origin":"المركز","destination":"النهضة","fare":500})
-    assert route.status_code == 201
-    bus = client.post("/api/buses", json={"plate_number":"RQA-101","route_id":route.json()["id"]})
-    assert bus.status_code == 201
-    card = client.post("/api/cards", json={"nfc_uid":"TEST-NFC-001","holder_name":"راكب تجريبي"})
-    assert card.status_code == 201
-    assert client.post(f"/api/cards/{card.json()['id']}/topup", json={"amount":2000}).status_code == 201
-    assert client.post("/api/trips", json={"card_uid":"TEST-NFC-001","bus_id":bus.json()["id"]}).status_code == 201
+def test_duplicate_card_and_bus_are_conflicts(client):
+    route = client.post("/api/routes", json={
+        "name": "مسار تجريبي",
+        "origin": "أ",
+        "destination": "ب",
+        "fare": 300,
+    }).json()
+    bus_payload = {"plate_number": "RQA-202", "route_id": route["id"]}
+    assert client.post("/api/buses", json=bus_payload).status_code == 201
+    assert client.post("/api/buses", json=bus_payload).status_code == 409
+
+    card_payload = {"nfc_uid": "TEST-NFC-002", "holder_name": "راكب"}
+    assert client.post("/api/cards", json=card_payload).status_code == 201
+    assert client.post("/api/cards", json=card_payload).status_code == 409
+
+
+def test_invalid_values_and_missing_records(client):
+    invalid_route = client.post("/api/routes", json={
+        "name": "مسار",
+        "origin": "أ",
+        "destination": "ب",
+        "fare": -1,
+    })
+    assert invalid_route.status_code == 422
+    missing_bus_route = client.post("/api/buses", json={
+        "plate_number": "RQA-303",
+        "route_id": 999,
+    })
+    assert missing_bus_route.status_code == 404
+    missing_card_topup = client.post("/api/cards/999/topup", json={"amount": 100})
+    assert missing_card_topup.status_code == 404
