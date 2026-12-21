@@ -1,8 +1,11 @@
 from contextlib import asynccontextmanager
+import hmac
+import os
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine, func
@@ -16,8 +19,27 @@ from .schemas import BusCreate, CardCreate, RouteCreate, TopupCreate, TripCreate
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
-def create_app(database_engine: Engine = engine) -> FastAPI:
+def create_app(
+    database_engine: Engine = engine,
+    admin_username: str | None = None,
+    admin_password: str | None = None,
+) -> FastAPI:
+    admin_username = admin_username or os.getenv("BORJ_ADMIN_USERNAME")
+    admin_password = admin_password or os.getenv("BORJ_ADMIN_PASSWORD")
+
     session_factory = sessionmaker(autocommit=False, autoflush=False, bind=database_engine)
+    basic_auth = HTTPBasic()
+
+    def require_admin(credentials: HTTPBasicCredentials = Depends(basic_auth)):
+        username_matches = hmac.compare_digest(credentials.username, admin_username or "")
+        password_matches = hmac.compare_digest(credentials.password, admin_password or "")
+        if not (username_matches and password_matches):
+            raise HTTPException(
+                status_code=401,
+                detail="بيانات الدخول غير صحيحة",
+                headers={"WWW-Authenticate": "Basic"},
+            )
+        return credentials.username
 
     def get_db():
         db = session_factory()
@@ -28,10 +50,14 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        if not admin_username or not admin_password or len(admin_password) < 16:
+            raise RuntimeError(
+                "Set BORJ_ADMIN_USERNAME and a BORJ_ADMIN_PASSWORD of at least 16 characters."
+            )
         Base.metadata.create_all(bind=database_engine)
         yield
 
-    application = FastAPI(title="BORJ Transit", version="1.0.1", lifespan=lifespan)
+    application = FastAPI(title="BORJ Transit", version="1.0.2", lifespan=lifespan)
     application.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
     templates = Jinja2Templates(directory=BASE_DIR / "templates")
 
@@ -43,7 +69,11 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
             raise HTTPException(status_code=409, detail=message) from exc
 
     @application.get("/", response_class=HTMLResponse)
-    def dashboard(request: Request, db: Session = Depends(get_db)):
+    def dashboard(
+        request: Request,
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
         return templates.TemplateResponse(request=request, name="dashboard.html", context={
             "routes": db.query(Route).all(),
             "buses": db.query(Bus).all(),
@@ -57,11 +87,18 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
         return {"status": "ok", "service": "BORJ Transit"}
 
     @application.get("/api/routes")
-    def list_routes(db: Session = Depends(get_db)):
+    def list_routes(
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
         return db.query(Route).order_by(Route.id).all()
 
     @application.post("/api/routes", status_code=201)
-    def create_route(payload: RouteCreate, db: Session = Depends(get_db)):
+    def create_route(
+        payload: RouteCreate,
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
         route = Route(**payload.model_dump())
         db.add(route)
         db.commit()
@@ -69,11 +106,18 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
         return route
 
     @application.get("/api/buses")
-    def list_buses(db: Session = Depends(get_db)):
+    def list_buses(
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
         return db.query(Bus).order_by(Bus.id).all()
 
     @application.post("/api/buses", status_code=201)
-    def create_bus(payload: BusCreate, db: Session = Depends(get_db)):
+    def create_bus(
+        payload: BusCreate,
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
         if not db.query(Route).filter(Route.id == payload.route_id).first():
             raise HTTPException(status_code=404, detail="المسار غير موجود")
         bus = Bus(**payload.model_dump())
@@ -83,11 +127,18 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
         return bus
 
     @application.get("/api/cards")
-    def list_cards(db: Session = Depends(get_db)):
+    def list_cards(
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
         return db.query(Card).order_by(Card.id).all()
 
     @application.post("/api/cards", status_code=201)
-    def create_card(payload: CardCreate, db: Session = Depends(get_db)):
+    def create_card(
+        payload: CardCreate,
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
         card = Card(**payload.model_dump(), balance=0)
         db.add(card)
         commit_or_conflict(db, "رقم البطاقة مستخدم بالفعل")
@@ -95,7 +146,12 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
         return card
 
     @application.post("/api/cards/{card_id}/topup", status_code=201)
-    def topup_card(card_id: int, payload: TopupCreate, db: Session = Depends(get_db)):
+    def topup_card(
+        card_id: int,
+        payload: TopupCreate,
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
         card = db.query(Card).filter(Card.id == card_id).first()
         if not card:
             raise HTTPException(status_code=404, detail="البطاقة غير موجودة")
@@ -118,11 +174,18 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
         return topup
 
     @application.get("/api/topups")
-    def list_topups(db: Session = Depends(get_db)):
+    def list_topups(
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
         return db.query(Topup).order_by(Topup.id.desc()).all()
 
     @application.post("/api/trips", status_code=201)
-    def charge_trip(payload: TripCreate, db: Session = Depends(get_db)):
+    def charge_trip(
+        payload: TripCreate,
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
         card = db.query(Card).filter(Card.nfc_uid == payload.card_uid).first()
         if not card or not card.active:
             raise HTTPException(status_code=404, detail="بطاقة غير صالحة أو موقوفة")
@@ -150,11 +213,17 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
         return trip
 
     @application.get("/api/trips")
-    def list_trips(db: Session = Depends(get_db)):
+    def list_trips(
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
         return db.query(Trip).order_by(Trip.id.desc()).all()
 
     @application.get("/api/dashboard")
-    def dashboard_stats(db: Session = Depends(get_db)):
+    def dashboard_stats(
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
         return {
             "routes": db.query(Route).count(),
             "buses": db.query(Bus).count(),

@@ -13,10 +13,24 @@ def client():
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
-    test_app = create_app(test_engine)
+    test_app = create_app(
+        test_engine,
+        admin_username="test-admin",
+        admin_password="test-password-that-is-long-enough",
+    )
     with TestClient(test_app) as test_client:
+        test_client.auth = ("test-admin", "test-password-that-is-long-enough")
         yield test_client
     test_engine.dispose()
+
+
+def test_admin_routes_require_auth(client):
+    client.auth = None
+    assert client.get("/").status_code == 401
+    assert client.get("/api/dashboard").status_code == 401
+    client.auth = ("incorrect", "incorrect-password-is-long")
+    assert client.get("/api/cards").status_code == 401
+    assert client.get("/health").status_code == 200
 
 
 def test_health_and_dashboard(client):
