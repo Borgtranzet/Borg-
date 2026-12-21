@@ -24,6 +24,7 @@ class Card(Base):
     __tablename__ = "cards"
     id = Column(Integer, primary_key=True, index=True)
     nfc_uid = Column(String, unique=True, nullable=False, index=True)
+    card_number = Column(String, unique=True, nullable=True, index=True)
     holder_name = Column(String, nullable=False)
     balance = Column(Float, nullable=False, default=0)
     active = Column(Integer, default=1)
