@@ -44,8 +44,7 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
 
     @application.get("/", response_class=HTMLResponse)
     def dashboard(request: Request, db: Session = Depends(get_db)):
-        return templates.TemplateResponse("dashboard.html", {
-            "request": request,
+        return templates.TemplateResponse(request=request, name="dashboard.html", context={
             "routes": db.query(Route).all(),
             "buses": db.query(Bus).all(),
             "cards": db.query(Card).all(),
@@ -102,7 +101,16 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
             raise HTTPException(status_code=404, detail="البطاقة غير موجودة")
         if not card.active:
             raise HTTPException(status_code=409, detail="البطاقة موقوفة")
-        card.balance += payload.amount
+        updated = db.query(Card).filter(
+            Card.id == card.id,
+            Card.active == 1,
+        ).update(
+            {Card.balance: Card.balance + payload.amount},
+            synchronize_session=False,
+        )
+        if updated != 1:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="تعذر تحديث رصيد البطاقة")
         topup = Topup(card_id=card.id, amount=payload.amount)
         db.add(topup)
         db.commit()
@@ -124,9 +132,17 @@ def create_app(database_engine: Engine = engine) -> FastAPI:
         route = db.query(Route).filter(Route.id == bus.route_id).first()
         if not route:
             raise HTTPException(status_code=409, detail="الحافلة غير مرتبطة بمسار")
-        if card.balance < route.fare:
+        updated = db.query(Card).filter(
+            Card.id == card.id,
+            Card.active == 1,
+            Card.balance >= route.fare,
+        ).update(
+            {Card.balance: Card.balance - route.fare},
+            synchronize_session=False,
+        )
+        if updated != 1:
+            db.rollback()
             raise HTTPException(status_code=402, detail="الرصيد غير كافٍ")
-        card.balance -= route.fare
         trip = Trip(card_id=card.id, bus_id=bus.id, fare=route.fare)
         db.add(trip)
         db.commit()

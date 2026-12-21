@@ -25,7 +25,7 @@ def test_health_and_dashboard(client):
     assert response.json()["status"] == "ok"
     dashboard = client.get("/")
     assert dashboard.status_code == 200
-    assert "لوحة التحكم" in dashboard.text
+    assert "إدارة النقل" in dashboard.text
 
 
 def test_routes_cards_topups_and_trip_charge(client):

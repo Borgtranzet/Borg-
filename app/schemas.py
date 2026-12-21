@@ -1,21 +1,27 @@
-from pydantic import BaseModel, Field, FiniteFloat
+from typing import Annotated
+
+from pydantic import BaseModel, Field, FiniteFloat, StringConstraints
+
+
+ShortText = Annotated[str, StringConstraints(min_length=2, strip_whitespace=True)]
+Identifier = Annotated[str, StringConstraints(min_length=3, strip_whitespace=True)]
 
 
 class RouteCreate(BaseModel):
-    name: str = Field(min_length=2, strip_whitespace=True)
-    origin: str = Field(min_length=2, strip_whitespace=True)
-    destination: str = Field(min_length=2, strip_whitespace=True)
+    name: ShortText
+    origin: ShortText
+    destination: ShortText
     fare: FiniteFloat = Field(gt=0)
 
 
 class BusCreate(BaseModel):
-    plate_number: str = Field(min_length=3, strip_whitespace=True)
+    plate_number: Identifier
     route_id: int = Field(gt=0)
 
 
 class CardCreate(BaseModel):
-    nfc_uid: str = Field(min_length=3, strip_whitespace=True)
-    holder_name: str = Field(min_length=2, strip_whitespace=True)
+    nfc_uid: Identifier
+    holder_name: ShortText
 
 
 class TopupCreate(BaseModel):
@@ -23,5 +29,5 @@ class TopupCreate(BaseModel):
 
 
 class TripCreate(BaseModel):
-    card_uid: str = Field(min_length=3, strip_whitespace=True)
+    card_uid: Identifier
     bus_id: int = Field(gt=0)
