@@ -22,6 +22,11 @@ class BusCreate(BaseModel):
 class CardCreate(BaseModel):
     nfc_uid: Identifier
     holder_name: ShortText
+    card_number: Annotated[str, StringConstraints(min_length=1, max_length=64, strip_whitespace=True)] | None = None
+
+
+class CardNumberAssign(BaseModel):
+    card_number: Annotated[str, StringConstraints(min_length=1, max_length=64, strip_whitespace=True)]
 
 
 class TopupCreate(BaseModel):
