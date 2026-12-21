@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .database import Base, engine
 from .models import Bus, Card, Route, Topup, Trip
-from .schemas import BusCreate, CardCreate, RouteCreate, TopupCreate, TripCreate
+from .schemas import BusCreate, CardCreate, CardNumberAssign, RouteCreate, TopupCreate, TripCreate
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -144,6 +144,21 @@ def create_app(
         commit_or_conflict(db, "رقم البطاقة مستخدم بالفعل")
         db.refresh(card)
         return card
+
+    @application.patch("/api/cards/{card_id}/number")
+    def assign_card_number(
+        card_id: int,
+        payload: CardNumberAssign,
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
+        card = db.query(Card).filter(Card.id == card_id).first()
+        if not card:
+            raise HTTPException(status_code=404, detail="البطاقة غير موجودة")
+        card.card_number = payload.card_number
+        commit_or_conflict(db, "رقم البطاقة المطبوع مستخدم لبطاقة أخرى")
+        db.refresh(card)
+        return {"id": card.id, "card_number": card.card_number}
 
     @application.post("/api/cards/{card_id}/topup", status_code=201)
     def topup_card(
