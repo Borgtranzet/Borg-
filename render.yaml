@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: borj-transit-demo
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: borj-secure-development
+    healthCheckPath: /health
+    envVars:
+      - key: BORJ_ADMIN_USERNAME
+        value: admin
+      - key: BORJ_ADMIN_PASSWORD
+        generateValue: true
