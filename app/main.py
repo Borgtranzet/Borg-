@@ -97,8 +97,26 @@ def create_app(
             raise RuntimeError(
                 "Set BORJ_ADMIN_USERNAME and a BORJ_ADMIN_PASSWORD of at least 16 characters."
             )
+        # Check legacy rows before attempting to create partial unique indexes.
+        if inspect(database_engine).has_table("driver_shifts"):
+            with database_engine.connect() as connection:
+                duplicate_bus = connection.exec_driver_sql(
+                    "SELECT bus_id FROM driver_shifts WHERE status = 'OPEN' "
+                    "GROUP BY bus_id HAVING COUNT(*) > 1 LIMIT 1"
+                ).first()
+                duplicate_driver = connection.exec_driver_sql(
+                    "SELECT driver_id FROM driver_shifts WHERE status = 'OPEN' "
+                    "GROUP BY driver_id HAVING COUNT(*) > 1 LIMIT 1"
+                ).first()
+            if duplicate_bus or duplicate_driver:
+                raise RuntimeError(
+                    "Resolve duplicate OPEN driver shifts before starting BORJ Transit."
+                )
         Base.metadata.create_all(bind=database_engine)
         migrate_legacy_card_number(database_engine)
+        for index in DriverShift.__table__.indexes:
+            if index.name in {"uq_driver_shift_open_bus", "uq_driver_shift_open_driver"}:
+                index.create(bind=database_engine, checkfirst=True)
         yield
 
     application = FastAPI(title="BORJ Transit", version="1.0.2", lifespan=lifespan)
