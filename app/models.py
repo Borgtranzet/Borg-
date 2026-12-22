@@ -1,4 +1,5 @@
-from sqlalchemy import Column, Float, ForeignKey, Integer, String
+from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy.sql import func
 
 from .database import Base
 
@@ -43,3 +44,52 @@ class Trip(Base):
     card_id = Column(Integer, ForeignKey("cards.id"), nullable=False)
     bus_id = Column(Integer, ForeignKey("buses.id"), nullable=False)
     fare = Column(Float, nullable=False)
+
+
+
+class Driver(Base):
+    __tablename__ = "drivers"
+    id = Column(Integer, primary_key=True, index=True)
+    full_name = Column(String, nullable=False)
+    username = Column(String, unique=True, nullable=False, index=True)
+    password_hash = Column(String, nullable=False)
+    active = Column(Integer, nullable=False, default=1)
+
+
+class DriverShift(Base):
+    __tablename__ = "driver_shifts"
+    id = Column(Integer, primary_key=True, index=True)
+    driver_id = Column(Integer, ForeignKey("drivers.id"), nullable=False, index=True)
+    bus_id = Column(Integer, ForeignKey("buses.id"), nullable=False, index=True)
+    route_id = Column(Integer, ForeignKey("routes.id"), nullable=False)
+    started_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    ended_at = Column(DateTime(timezone=True), nullable=True)
+    status = Column(String, nullable=False, default="OPEN")
+    location_consent_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class DriverExpense(Base):
+    __tablename__ = "driver_expenses"
+    id = Column(Integer, primary_key=True, index=True)
+    shift_id = Column(Integer, ForeignKey("driver_shifts.id"), nullable=False, index=True)
+    amount_minor = Column(Integer, nullable=False)
+    currency = Column(String(3), nullable=False, default="SYP")
+    category = Column(String, nullable=False)
+    note = Column(String, nullable=True)
+    status = Column(String, nullable=False, default="PENDING")
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class FinancialEntry(Base):
+    __tablename__ = "financial_entries"
+    id = Column(Integer, primary_key=True, index=True)
+    event_id = Column(String, nullable=False, unique=True, index=True)
+    shift_id = Column(Integer, ForeignKey("driver_shifts.id"), nullable=True, index=True)
+    driver_id = Column(Integer, ForeignKey("drivers.id"), nullable=True, index=True)
+    bus_id = Column(Integer, ForeignKey("buses.id"), nullable=True, index=True)
+    entry_type = Column(String, nullable=False)
+    amount_minor = Column(Integer, nullable=False)
+    currency = Column(String(3), nullable=False, default="SYP")
+    source = Column(String, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    note = Column(String, nullable=True)
