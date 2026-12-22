@@ -409,6 +409,25 @@ def create_app(
         db.commit()
         return {"status": "logged_out"}
 
+
+    @application.get("/api/center/cards/{card_number}")
+    def center_lookup_card(
+        card_number: str,
+        db: Session = Depends(get_db),
+        context=Depends(require_center),
+    ):
+        employee, center, _session = context
+        card = db.query(Card).filter(Card.card_number == card_number).first()
+        if not card or not card.active:
+            raise HTTPException(status_code=404, detail="البطاقة غير موجودة أو موقوفة")
+        return {
+            "card_number": card.card_number,
+            "status": "ACTIVE",
+            "balance": card.balance,
+            "center_id": center.id,
+            "center_name": center.name,
+        }
+
     @application.post("/api/drivers", status_code=201)
     def create_driver(payload: DriverCreate, db: Session = Depends(get_db),
                       _admin: str = Depends(require_admin)):
