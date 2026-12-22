@@ -1,4 +1,4 @@
-from sqlalchemy import Column, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Column, DateTime, Float, ForeignKey, Index, Integer, String, text
 from sqlalchemy.sql import func
 
 from .database import Base
@@ -68,6 +68,22 @@ class DriverSession(Base):
 
 class DriverShift(Base):
     __tablename__ = "driver_shifts"
+    __table_args__ = (
+        Index(
+            "uq_driver_shift_open_bus",
+            "bus_id",
+            unique=True,
+            sqlite_where=text("status = 'OPEN'"),
+            postgresql_where=text("status = 'OPEN'"),
+        ),
+        Index(
+            "uq_driver_shift_open_driver",
+            "driver_id",
+            unique=True,
+            sqlite_where=text("status = 'OPEN'"),
+            postgresql_where=text("status = 'OPEN'"),
+        ),
+    )
     id = Column(Integer, primary_key=True, index=True)
     driver_id = Column(Integer, ForeignKey("drivers.id"), nullable=False, index=True)
     bus_id = Column(Integer, ForeignKey("buses.id"), nullable=False, index=True)
