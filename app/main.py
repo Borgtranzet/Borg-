@@ -1,6 +1,9 @@
 from contextlib import asynccontextmanager
 import hmac
 import os
+import hashlib
+import secrets
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -13,8 +16,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from .database import Base, engine
-from .models import Bus, Card, Route, Topup, Trip
-from .schemas import BusCreate, CardCreate, CardNumberAssign, RouteCreate, TopupCreate, TripCreate
+from .models import Bus, Card, Driver, DriverExpense, DriverShift, FinancialEntry, Route, Topup, Trip
+from .schemas import BusCreate, CardCreate, CardNumberAssign, DriverCreate, DriverExpenseCreate, DriverShiftCreate, RouteCreate, TopupCreate, TripCreate
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -264,6 +267,112 @@ def create_app(
             "trips": db.query(Trip).count(),
             "topup_total": db.query(func.coalesce(func.sum(Topup.amount), 0)).scalar(),
             "revenue": db.query(func.coalesce(func.sum(Trip.fare), 0)).scalar(),
+        }
+
+
+    @application.post("/api/drivers", status_code=201)
+    def create_driver(payload: DriverCreate, db: Session = Depends(get_db),
+                      _admin: str = Depends(require_admin)):
+        salt = secrets.token_bytes(16)
+        digest = hashlib.scrypt(payload.password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1)
+        driver = Driver(full_name=payload.full_name, username=payload.username,
+                        password_hash=salt.hex() + "$" + digest.hex(), active=1)
+        db.add(driver)
+        commit_or_conflict(db, "اسم المستخدم مستخدم بالفعل")
+        db.refresh(driver)
+        return {"id": driver.id, "full_name": driver.full_name,
+                "username": driver.username, "active": bool(driver.active)}
+
+    @application.get("/api/drivers")
+    def list_drivers(db: Session = Depends(get_db),
+                     _admin: str = Depends(require_admin)):
+        return [{"id": d.id, "full_name": d.full_name, "username": d.username,
+                 "active": bool(d.active)}
+                for d in db.query(Driver).order_by(Driver.id).all()]
+
+    @application.post("/api/driver-shifts", status_code=201)
+    def start_driver_shift(payload: DriverShiftCreate, db: Session = Depends(get_db),
+                           _admin: str = Depends(require_admin)):
+        driver = db.query(Driver).filter(Driver.id == payload.driver_id, Driver.active == 1).first()
+        bus = db.query(Bus).filter(Bus.id == payload.bus_id, Bus.active == 1).first()
+        route = db.query(Route).filter(Route.id == payload.route_id).first()
+        if not driver or not bus or not route:
+            raise HTTPException(status_code=404, detail="السائق أو الحافلة أو الخط غير موجود أو موقوف")
+        if bus.route_id != route.id:
+            raise HTTPException(status_code=409, detail="الخط المحدد لا يطابق خط الحافلة")
+        if db.query(DriverShift).filter(DriverShift.bus_id == bus.id,
+                                        DriverShift.status == "OPEN").first():
+            raise HTTPException(status_code=409, detail="توجد وردية مفتوحة لهذه الحافلة")
+        shift = DriverShift(driver_id=driver.id, bus_id=bus.id, route_id=route.id,
+                            status="OPEN",
+                            location_consent_at=datetime.now(timezone.utc)
+                            if payload.location_consent else None)
+        db.add(shift)
+        db.commit()
+        db.refresh(shift)
+        return {"id": shift.id, "driver_id": shift.driver_id, "bus_id": shift.bus_id,
+                "route_id": shift.route_id, "status": shift.status,
+                "location_tracking_enabled": bool(shift.location_consent_at)}
+
+    @application.post("/api/driver-shifts/{shift_id}/end")
+    def end_driver_shift(shift_id: int, db: Session = Depends(get_db),
+                         _admin: str = Depends(require_admin)):
+        shift = db.query(DriverShift).filter(DriverShift.id == shift_id,
+                                             DriverShift.status == "OPEN").first()
+        if not shift:
+            raise HTTPException(status_code=404, detail="الوردية المفتوحة غير موجودة")
+        shift.status = "CLOSED"
+        shift.ended_at = datetime.now(timezone.utc)
+        db.commit()
+        return {"id": shift.id, "status": shift.status, "ended_at": shift.ended_at}
+
+    @application.post("/api/driver-expenses", status_code=201)
+    def create_driver_expense(payload: DriverExpenseCreate, db: Session = Depends(get_db),
+                              _admin: str = Depends(require_admin)):
+        shift = db.query(DriverShift).filter(DriverShift.id == payload.shift_id).first()
+        if not shift:
+            raise HTTPException(status_code=404, detail="الوردية غير موجودة")
+        expense = DriverExpense(shift_id=shift.id, amount_minor=payload.amount_minor,
+                                currency=payload.currency.upper(), category=payload.category,
+                                note=payload.note, status="PENDING")
+        db.add(expense)
+        db.commit()
+        db.refresh(expense)
+        return {"id": expense.id, "shift_id": expense.shift_id,
+                "amount_minor": expense.amount_minor, "currency": expense.currency,
+                "category": expense.category, "status": expense.status}
+
+    @application.get("/api/driver-finance/{driver_id}")
+    def driver_finance(driver_id: int, db: Session = Depends(get_db),
+                       _admin: str = Depends(require_admin)):
+        driver = db.query(Driver).filter(Driver.id == driver_id).first()
+        if not driver:
+            raise HTTPException(status_code=404, detail="السائق غير موجود")
+        entries = db.query(FinancialEntry).filter(
+            FinancialEntry.driver_id == driver_id).order_by(FinancialEntry.id.desc()).all()
+        expenses = db.query(DriverExpense).join(
+            DriverShift, DriverExpense.shift_id == DriverShift.id
+        ).filter(DriverShift.driver_id == driver_id).all()
+        totals = {}
+        for entry in entries:
+            bucket = totals.setdefault(entry.currency, {"income_minor": 0, "expense_minor": 0})
+            key = "income_minor" if entry.amount_minor >= 0 else "expense_minor"
+            bucket[key] += abs(entry.amount_minor)
+        return {
+            "driver_id": driver.id, "driver_name": driver.full_name,
+            "totals_by_currency": {
+                currency: {**v, "net_minor": v["income_minor"] - v["expense_minor"]}
+                for currency, v in totals.items()},
+            "pending_expenses": [
+                {"id": e.id, "amount_minor": e.amount_minor, "currency": e.currency,
+                 "category": e.category, "status": e.status}
+                for e in expenses if e.status == "PENDING"],
+            "ledger_entries": [
+                {"id": e.id, "event_id": e.event_id, "entry_type": e.entry_type,
+                 "amount_minor": e.amount_minor, "currency": e.currency,
+                 "source": e.source, "created_at": e.created_at}
+                for e in entries],
+            "note": "المصروفات المعلقة لا تخصم من الصافي، ولا تُحسب مستحقات نهائية قبل اعتماد نموذج التسوية."
         }
 
     return application
