@@ -17,8 +17,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from .database import Base, engine
-from .models import Bus, Card, Driver, DriverExpense, DriverSession, DriverShift, FinancialEntry, Route, Topup, Trip
-from .schemas import BusCreate, CardCreate, CardNumberAssign, DriverCreate, DriverExpenseCreate, DriverLogin, DriverShiftCreate, DriverShiftSelfCreate, FinancialEntryCreate, RouteCreate, TopupCreate, TripCreate
+from .models import Bus, Card, Center, CenterEmployee, CenterSession, Driver, DriverExpense, DriverSession, DriverShift, FinancialEntry, Route, Topup, Trip
+from .schemas import BusCreate, CardCreate, CardNumberAssign, CenterCreate, CenterEmployeeCreate, CenterLogin, DriverCreate, DriverExpenseCreate, DriverLogin, DriverShiftCreate, DriverShiftSelfCreate, FinancialEntryCreate, RouteCreate, TopupCreate, TripCreate
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -90,6 +90,30 @@ def create_app(
         if not driver:
             raise HTTPException(status_code=401, detail="حساب السائق موقوف")
         return driver
+
+    def require_center(
+        credentials: HTTPAuthorizationCredentials | None = Depends(bearer_auth),
+        db: Session = Depends(get_db),
+    ):
+        if credentials is None or credentials.scheme.lower() != "bearer":
+            raise HTTPException(status_code=401, detail="يلزم تسجيل دخول موظف المركز")
+        token_hash = hashlib.sha256(credentials.credentials.encode("utf-8")).hexdigest()
+        session = db.query(CenterSession).filter(
+            CenterSession.token_hash == token_hash,
+            CenterSession.revoked_at_epoch.is_(None),
+            CenterSession.expires_at_epoch > int(time.time()),
+        ).first()
+        if not session:
+            raise HTTPException(status_code=401, detail="جلسة المركز منتهية أو ملغاة")
+        employee = db.query(CenterEmployee).filter(
+            CenterEmployee.id == session.employee_id, CenterEmployee.active == 1
+        ).first()
+        center = db.query(Center).filter(
+            Center.id == employee.center_id, Center.active == 1
+        ).first() if employee else None
+        if not employee or not center:
+            raise HTTPException(status_code=401, detail="حساب الموظف أو المركز موقوف")
+        return employee, center, session
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -310,6 +334,80 @@ def create_app(
             "revenue": db.query(func.coalesce(func.sum(Trip.fare), 0)).scalar(),
         }
 
+
+
+    @application.post("/api/centers", status_code=201)
+    def create_center(payload: CenterCreate, db: Session = Depends(get_db),
+                      _admin: str = Depends(require_admin)):
+        center = Center(name=payload.name, code=payload.code.upper(), active=1)
+        db.add(center)
+        commit_or_conflict(db, "رمز المركز مستخدم بالفعل")
+        db.refresh(center)
+        return {"id": center.id, "name": center.name, "code": center.code, "active": True}
+
+    @application.post("/api/centers/{center_id}/employees", status_code=201)
+    def create_center_employee(center_id: int, payload: CenterEmployeeCreate,
+                               db: Session = Depends(get_db),
+                               _admin: str = Depends(require_admin)):
+        center = db.query(Center).filter(Center.id == center_id, Center.active == 1).first()
+        if not center or payload.center_id != center_id:
+            raise HTTPException(status_code=404, detail="مركز الشحن غير موجود")
+        salt = secrets.token_bytes(16)
+        digest = hashlib.scrypt(payload.password.encode("utf-8"), salt=salt,
+                                n=2**14, r=8, p=1)
+        employee = CenterEmployee(
+            center_id=center_id, full_name=payload.full_name, username=payload.username,
+            password_hash=salt.hex() + "$" + digest.hex(),
+            device_id=payload.device_id, active=1,
+        )
+        db.add(employee)
+        commit_or_conflict(db, "اسم المستخدم مستخدم بالفعل")
+        db.refresh(employee)
+        return {"id": employee.id, "center_id": employee.center_id,
+                "full_name": employee.full_name, "username": employee.username,
+                "device_id": employee.device_id, "active": True}
+
+    @application.post("/api/center/login")
+    def center_login(payload: CenterLogin, db: Session = Depends(get_db)):
+        employee = db.query(CenterEmployee).filter(
+            CenterEmployee.username == payload.username, CenterEmployee.active == 1
+        ).first()
+        valid = False
+        if employee and hmac.compare_digest(employee.device_id, payload.device_id):
+            try:
+                salt_hex, digest_hex = employee.password_hash.split("$", 1)
+                calculated = hashlib.scrypt(payload.password.encode("utf-8"),
+                    salt=bytes.fromhex(salt_hex), n=2**14, r=8, p=1)
+                valid = hmac.compare_digest(calculated.hex(), digest_hex)
+            except (ValueError, TypeError):
+                valid = False
+        if not valid:
+            raise HTTPException(status_code=401, detail="بيانات الدخول أو الجهاز غير معتمد")
+        center = db.query(Center).filter(Center.id == employee.center_id,
+                                        Center.active == 1).first()
+        if not center:
+            raise HTTPException(status_code=401, detail="مركز الشحن موقوف")
+        token = secrets.token_urlsafe(32)
+        db.add(CenterSession(employee_id=employee.id,
+            token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+            expires_at_epoch=int(time.time()) + 8 * 60 * 60))
+        db.commit()
+        return {"access_token": token, "token_type": "bearer", "expires_in": 28800,
+                "employee": {"id": employee.id, "full_name": employee.full_name},
+                "center": {"id": center.id, "name": center.name, "code": center.code}}
+
+    @application.get("/api/center/me")
+    def center_me(context=Depends(require_center)):
+        employee, center, _session = context
+        return {"employee": {"id": employee.id, "full_name": employee.full_name},
+                "center": {"id": center.id, "name": center.name, "code": center.code}}
+
+    @application.post("/api/center/logout")
+    def center_logout(context=Depends(require_center), db: Session = Depends(get_db)):
+        _employee, _center, session = context
+        session.revoked_at_epoch = int(time.time())
+        db.commit()
+        return {"status": "logged_out"}
 
     @application.post("/api/drivers", status_code=201)
     def create_driver(payload: DriverCreate, db: Session = Depends(get_db),
