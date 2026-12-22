@@ -81,3 +81,22 @@ class DriverShiftSelfCreate(BaseModel):
     bus_id: int = Field(gt=0)
     route_id: int = Field(gt=0)
     location_consent: bool = False
+
+
+class CenterCreate(BaseModel):
+    name: ShortText
+    code: Annotated[str, StringConstraints(min_length=3, max_length=32, strip_whitespace=True)]
+
+
+class CenterEmployeeCreate(BaseModel):
+    center_id: int = Field(gt=0)
+    full_name: ShortText
+    username: Identifier
+    password: Annotated[str, StringConstraints(min_length=12, max_length=128)]
+    device_id: Annotated[str, StringConstraints(min_length=6, max_length=128, strip_whitespace=True)]
+
+
+class CenterLogin(BaseModel):
+    username: Identifier
+    password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
+    device_id: Annotated[str, StringConstraints(min_length=6, max_length=128, strip_whitespace=True)]
