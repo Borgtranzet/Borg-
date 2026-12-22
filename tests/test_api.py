@@ -165,3 +165,51 @@ def test_legacy_database_migration_preserves_cards():
     assert "ix_cards_card_number" in index_names
     assert saved == ("OLD-UID-001", "بطاقة قديمة", 750)
     legacy_engine.dispose()
+
+
+
+def test_driver_shift_and_expense_workflow(client):
+    route = client.post("/api/routes", json={
+        "name": "خط الساحة", "origin": "الساحة", "destination": "المحطة", "fare": 500
+    }).json()
+    bus = client.post("/api/buses", json={
+        "plate_number": "RQA-DR-01", "route_id": route["id"]
+    }).json()
+    driver_response = client.post("/api/drivers", json={
+        "full_name": "سائق تجريبي", "username": "driver-test-01",
+        "password": "Long-Test-Password-123"
+    })
+    assert driver_response.status_code == 201
+    driver = driver_response.json()
+    assert "password" not in driver
+    assert client.get("/api/drivers").json()[0]["username"] == "driver-test-01"
+
+    shift_response = client.post("/api/driver-shifts", json={
+        "driver_id": driver["id"], "bus_id": bus["id"],
+        "route_id": route["id"], "location_consent": True
+    })
+    assert shift_response.status_code == 201
+    shift = shift_response.json()
+    assert shift["location_tracking_enabled"] is True
+
+    duplicate_shift = client.post("/api/driver-shifts", json={
+        "driver_id": driver["id"], "bus_id": bus["id"],
+        "route_id": route["id"]
+    })
+    assert duplicate_shift.status_code == 409
+
+    expense = client.post("/api/driver-expenses", json={
+        "shift_id": shift["id"], "amount_minor": 12500,
+        "currency": "SYP", "category": "وقود", "note": "إيصال تجريبي"
+    })
+    assert expense.status_code == 201
+    assert expense.json()["status"] == "PENDING"
+
+    finance = client.get(f"/api/driver-finance/{driver['id']}")
+    assert finance.status_code == 200
+    assert finance.json()["pending_expenses"][0]["amount_minor"] == 12500
+
+    ended = client.post(f"/api/driver-shifts/{shift['id']}/end")
+    assert ended.status_code == 200
+    assert ended.json()["status"] == "CLOSED"
+    assert client.post(f"/api/driver-shifts/{shift['id']}/end").status_code == 404
