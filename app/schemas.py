@@ -58,3 +58,14 @@ class DriverExpenseCreate(BaseModel):
     currency: Annotated[str, StringConstraints(min_length=3, max_length=3)] = "SYP"
     category: ShortText
     note: Annotated[str, StringConstraints(max_length=500)] | None = None
+
+
+
+class FinancialEntryCreate(BaseModel):
+    event_id: Annotated[str, StringConstraints(min_length=8, max_length=128, strip_whitespace=True)]
+    shift_id: int = Field(gt=0)
+    entry_type: Annotated[str, StringConstraints(min_length=3, max_length=40)]
+    amount_minor: int
+    currency: Annotated[str, StringConstraints(min_length=3, max_length=3)] = "SYP"
+    source: Annotated[str, StringConstraints(min_length=2, max_length=40)]
+    note: Annotated[str, StringConstraints(max_length=500)] | None = None
