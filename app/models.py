@@ -1,4 +1,4 @@
-from sqlalchemy import Column, DateTime, Float, ForeignKey, Index, Integer, String, text
+from sqlalchemy import CheckConstraint, Column, DateTime, Float, ForeignKey, Index, Integer, String, text
 from sqlalchemy.sql import func
 
 from .database import Base
@@ -182,5 +182,42 @@ class WalletTransaction(Base):
     amount_syp = Column(Integer, nullable=False)
     balance_after_syp = Column(Integer, nullable=False)
     reference = Column(String(128), nullable=True)
+    currency = Column(String(3), nullable=False, default="SYP")
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class CenterWalletAccount(Base):
+    """Pre-funded center float held in whole new SYP."""
+    __tablename__ = "center_wallet_accounts"
+    __table_args__ = (
+        Index("uq_center_wallet_center", "center_id", unique=True),
+        CheckConstraint("balance_syp >= 0", name="ck_center_wallet_nonnegative"),
+    )
+    id = Column(Integer, primary_key=True, index=True)
+    center_id = Column(Integer, ForeignKey("centers.id"), nullable=False)
+    balance_syp = Column(Integer, nullable=False, default=0)
+    currency = Column(String(3), nullable=False, default="SYP")
+    status = Column(String(16), nullable=False, default="ACTIVE")
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class CenterWalletTransaction(Base):
+    """Append-only center float ledger and top-up receipts."""
+    __tablename__ = "center_wallet_transactions"
+    __table_args__ = (
+        Index("uq_center_wallet_tx_idempotency", "idempotency_key", unique=True),
+        Index("uq_center_wallet_tx_receipt", "receipt_number", unique=True),
+        CheckConstraint("amount_syp != 0", name="ck_center_wallet_tx_nonzero"),
+        CheckConstraint("balance_after_syp >= 0", name="ck_center_wallet_tx_balance_nonnegative"),
+    )
+    id = Column(Integer, primary_key=True, index=True)
+    center_id = Column(Integer, ForeignKey("centers.id"), nullable=False, index=True)
+    employee_id = Column(Integer, ForeignKey("center_employees.id"), nullable=True, index=True)
+    card_id = Column(Integer, ForeignKey("cards.id"), nullable=True, index=True)
+    idempotency_key = Column(String(128), nullable=False)
+    receipt_number = Column(String(64), nullable=False)
+    kind = Column(String(24), nullable=False)
+    amount_syp = Column(Integer, nullable=False)
+    balance_after_syp = Column(Integer, nullable=False)
     currency = Column(String(3), nullable=False, default="SYP")
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
