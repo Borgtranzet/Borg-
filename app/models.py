@@ -56,6 +56,16 @@ class Driver(Base):
     active = Column(Integer, nullable=False, default=1)
 
 
+class DriverSession(Base):
+    __tablename__ = "driver_sessions"
+    id = Column(Integer, primary_key=True, index=True)
+    driver_id = Column(Integer, ForeignKey("drivers.id"), nullable=False, index=True)
+    token_hash = Column(String, nullable=False, unique=True, index=True)
+    expires_at_epoch = Column(Integer, nullable=False, index=True)
+    revoked_at_epoch = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
 class DriverShift(Base):
     __tablename__ = "driver_shifts"
     id = Column(Integer, primary_key=True, index=True)
