@@ -2,7 +2,7 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, borj-secure-development]
   pull_request:
     branches: [main]
 
