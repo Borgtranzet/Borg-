@@ -13,14 +13,12 @@
       <div><p class="eyebrow">شركة BORJ للنقل الداخلي - الرقة</p><h1>إدارة النقل</h1></div>
       <span class="live">● النظام يعمل</span>
     </header>
-
     <section class="stats">
       <article><span>المسارات</span><strong>{{ routes|length }}</strong></article>
       <article><span>الحافلات</span><strong>{{ buses|length }}</strong></article>
       <article><span>البطاقات</span><strong>{{ cards|length }}</strong></article>
       <article><span>الرحلات</span><strong>{{ trips|length }}</strong></article>
     </section>
-
     <p id="notice" class="notice" role="status" aria-live="polite"></p>
     <section class="management">
       <form class="panel form" id="route-form">
@@ -39,9 +37,11 @@
       </form>
       <form class="panel form" id="card-form">
         <h2>إصدار بطاقة راكب</h2>
-        <label>رقم NFC<input name="nfc_uid" required minlength="3"></label>
+        <label>رقم NFC الداخلي<input name="nfc_uid" required minlength="3" autocomplete="off"></label>
+        <label>الرقم المتسلسل المطبوع<input name="card_number" maxlength="64" placeholder="مثال: BORJ-000001" autocomplete="off"></label>
         <label>اسم حامل البطاقة<input name="holder_name" required minlength="2"></label>
         <button>إصدار البطاقة</button>
+        <small>الرقم المطبوع مستقل عن رقم NFC، ويمكن تركه فارغًا وربطه لاحقًا.</small>
       </form>
       <form class="panel form" id="topup-form">
         <h2>شحن بطاقة</h2>
@@ -56,7 +56,6 @@
         <button>تسجيل الرحلة</button>
       </form>
     </section>
-
     <section class="grid">
       <article class="panel"><h2>المسارات والحافلات</h2>
         {% if routes %}<table><thead><tr><th>المسار</th><th>من</th><th>إلى</th><th>الأجرة</th></tr></thead><tbody>
@@ -64,8 +63,8 @@
         </tbody></table>{% else %}<p class="empty">أضف أول مسار باستخدام النموذج أعلاه.</p>{% endif %}
       </article>
       <article class="panel"><h2>بطاقات الركاب</h2>
-        {% if cards %}<table><thead><tr><th>الاسم</th><th>رقم NFC</th><th>الرصيد</th></tr></thead><tbody>
-        {% for item in cards %}<tr><td>{{ item.holder_name }}</td><td>{{ item.nfc_uid }}</td><td>{{ "%.0f"|format(item.balance) }} ل.س</td></tr>{% endfor %}
+        {% if cards %}<table><thead><tr><th>الاسم</th><th>الرقم المطبوع</th><th>رقم NFC</th><th>الرصيد</th></tr></thead><tbody>
+        {% for item in cards %}<tr><td>{{ item.holder_name }}</td><td>{{ item.card_number or "—" }}</td><td>{{ item.nfc_uid }}</td><td>{{ "%.0f"|format(item.balance) }} ل.س</td></tr>{% endfor %}
         </tbody></table>{% else %}<p class="empty">لا توجد بطاقات بعد.</p>{% endif %}
       </article>
       <article class="panel"><h2>آخر الرحلات</h2>
