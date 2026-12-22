@@ -339,3 +339,44 @@ def test_open_shift_uniqueness_per_driver_and_bus(client):
         "driver_id": driver2["id"], "bus_id": bus1["id"], "route_id": route["id"]
     })
     assert same_bus_second_driver.status_code == 409
+
+
+def test_center_employee_device_bound_login_and_scope(client):
+    center_response = client.post("/api/centers", json={
+        "name": "مركز الساحة", "code": "RAQQA-01"
+    })
+    assert center_response.status_code == 201
+    center = center_response.json()
+
+    employee_response = client.post(f"/api/centers/{center['id']}/employees", json={
+        "center_id": center["id"], "full_name": "موظف شحن",
+        "username": "center-user-01",
+        "password": "Secure-Center-Password-123",
+        "device_id": "BORJ-ANDROID-DEVICE-001"
+    })
+    assert employee_response.status_code == 201
+
+    wrong_device = client.post("/api/center/login", json={
+        "username": "center-user-01",
+        "password": "Secure-Center-Password-123",
+        "device_id": "UNAPPROVED-DEVICE-999"
+    })
+    assert wrong_device.status_code == 401
+
+    login = client.post("/api/center/login", json={
+        "username": "center-user-01",
+        "password": "Secure-Center-Password-123",
+        "device_id": "BORJ-ANDROID-DEVICE-001"
+    })
+    assert login.status_code == 200
+    token = login.json()["access_token"]
+    center_client = TestClient(client.app)
+    center_client.headers.update({"Authorization": f"Bearer {token}"})
+
+    me = center_client.get("/api/center/me")
+    assert me.status_code == 200
+    assert me.json()["center"]["id"] == center["id"]
+    assert center_client.get("/api/cards").status_code == 401
+    assert center_client.post("/api/center/logout").status_code == 200
+    assert center_client.get("/api/center/me").status_code == 401
+    center_client.close()
