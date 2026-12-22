@@ -75,3 +75,9 @@ class FinancialEntryCreate(BaseModel):
 class DriverLogin(BaseModel):
     username: Identifier
     password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
+
+
+class DriverShiftSelfCreate(BaseModel):
+    bus_id: int = Field(gt=0)
+    route_id: int = Field(gt=0)
+    location_consent: bool = False
