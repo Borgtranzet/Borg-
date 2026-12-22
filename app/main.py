@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from .database import Base, engine
-from .models import Bus, Card, Center, CenterEmployee, CenterSession, Driver, DriverExpense, DriverSession, DriverShift, FinancialEntry, Route, Topup, Trip
+from .models import Bus, Card, Center, CenterEmployee, CenterSession, Driver, DriverExpense, DriverSession, DriverShift, FinancialEntry, Route, Topup, Trip, WalletAccount
 from .schemas import BusCreate, CardCreate, CardNumberAssign, CenterCreate, CenterEmployeeCreate, CenterLogin, DriverCreate, DriverExpenseCreate, DriverLogin, DriverShiftCreate, DriverShiftSelfCreate, FinancialEntryCreate, RouteCreate, TopupCreate, TripCreate
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -424,6 +424,46 @@ def create_app(
             "card_number": card.card_number,
             "status": "ACTIVE",
             "balance": card.balance,
+            "center_id": center.id,
+            "center_name": center.name,
+        }
+
+    @application.get("/api/center/v2/cards/{card_number}")
+    def center_lookup_wallet_v2(
+        card_number: str,
+        db: Session = Depends(get_db),
+        context=Depends(require_center),
+    ):
+        _employee, center, _session = context
+        card = db.query(Card).filter(
+            Card.card_number == card_number,
+            Card.active == 1,
+        ).first()
+        if not card:
+            raise HTTPException(status_code=404, detail="البطاقة غير موجودة أو موقوفة")
+        wallet = db.query(WalletAccount).filter(
+            WalletAccount.card_id == card.id,
+            WalletAccount.currency == "SYP",
+        ).first()
+        if not wallet:
+            return {
+                "card_number": card.card_number,
+                "wallet_version": 2,
+                "wallet_status": "NOT_INITIALIZED",
+                "balance_syp": None,
+                "currency": "SYP",
+                "unit": "new Syrian pound",
+                "center_id": center.id,
+                "center_name": center.name,
+                "message": "لم تتم مطابقة أو تهيئة رصيد هذه البطاقة في المحفظة الجديدة",
+            }
+        return {
+            "card_number": card.card_number,
+            "wallet_version": 2,
+            "wallet_status": wallet.status,
+            "balance_syp": wallet.balance_syp if wallet.status == "ACTIVE" else None,
+            "currency": "SYP",
+            "unit": "new Syrian pound",
             "center_id": center.id,
             "center_name": center.name,
         }
