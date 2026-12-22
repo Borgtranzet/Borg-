@@ -301,3 +301,41 @@ def test_driver_login_session_and_self_service_shift(client):
     assert driver_client.post("/api/driver/logout").status_code == 200
     assert driver_client.get("/api/driver/me").status_code == 401
     driver_client.close()
+
+
+
+def test_open_shift_uniqueness_per_driver_and_bus(client):
+    route = client.post("/api/routes", json={
+        "name": "خط الورديات", "origin": "المركز", "destination": "الجامعة", "fare": 300
+    }).json()
+    bus1 = client.post("/api/buses", json={
+        "plate_number": "RQA-UNQ-01", "route_id": route["id"]
+    }).json()
+    bus2 = client.post("/api/buses", json={
+        "plate_number": "RQA-UNQ-02", "route_id": route["id"]
+    }).json()
+    driver1 = client.post("/api/drivers", json={
+        "full_name": "سائق أول", "username": "shift-driver-01",
+        "password": "Secure-Shift-Password-01"
+    }).json()
+    driver2 = client.post("/api/drivers", json={
+        "full_name": "سائق ثان", "username": "shift-driver-02",
+        "password": "Secure-Shift-Password-02"
+    }).json()
+
+    first = client.post("/api/driver-shifts", json={
+        "driver_id": driver1["id"], "bus_id": bus1["id"], "route_id": route["id"]
+    })
+    assert first.status_code == 201
+
+    # One driver cannot open a second bus while their first shift is open.
+    second_bus_same_driver = client.post("/api/driver-shifts", json={
+        "driver_id": driver1["id"], "bus_id": bus2["id"], "route_id": route["id"]
+    })
+    assert second_bus_same_driver.status_code == 409
+
+    # One bus cannot be assigned to a second driver while its shift is open.
+    same_bus_second_driver = client.post("/api/driver-shifts", json={
+        "driver_id": driver2["id"], "bus_id": bus1["id"], "route_id": route["id"]
+    })
+    assert same_bus_second_driver.status_code == 409
