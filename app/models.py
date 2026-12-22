@@ -148,3 +148,39 @@ class FinancialEntry(Base):
     source = Column(String, nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     note = Column(String, nullable=True)
+
+
+class WalletAccount(Base):
+    """Isolated v2 wallet balance; amounts are whole new Syrian pounds (SYP)."""
+    __tablename__ = "wallet_accounts"
+    __table_args__ = (
+        Index("uq_wallet_account_card", "card_id", unique=True),
+        # SYP v2 uses integer whole pounds: one stored unit equals one new SYP.
+        # The database constraint prevents negative balances.
+        __import__("sqlalchemy").CheckConstraint("balance_syp >= 0", name="ck_wallet_balance_nonnegative"),
+    )
+    id = Column(Integer, primary_key=True, index=True)
+    card_id = Column(Integer, ForeignKey("cards.id"), nullable=False)
+    balance_syp = Column(Integer, nullable=False, default=0)
+    currency = Column(String(3), nullable=False, default="SYP")
+    status = Column(String(16), nullable=False, default="ACTIVE")
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class WalletTransaction(Base):
+    """Append-only v2 wallet journal. Positive credits; negative debits."""
+    __tablename__ = "wallet_transactions"
+    __table_args__ = (
+        Index("uq_wallet_transaction_idempotency", "idempotency_key", unique=True),
+        __import__("sqlalchemy").CheckConstraint("amount_syp != 0", name="ck_wallet_tx_nonzero"),
+        __import__("sqlalchemy").CheckConstraint("balance_after_syp >= 0", name="ck_wallet_tx_balance_nonnegative"),
+    )
+    id = Column(Integer, primary_key=True, index=True)
+    idempotency_key = Column(String(128), nullable=False)
+    card_id = Column(Integer, ForeignKey("cards.id"), nullable=False, index=True)
+    kind = Column(String(24), nullable=False)
+    amount_syp = Column(Integer, nullable=False)
+    balance_after_syp = Column(Integer, nullable=False)
+    reference = Column(String(128), nullable=True)
+    currency = Column(String(3), nullable=False, default="SYP")
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
