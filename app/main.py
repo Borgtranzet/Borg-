@@ -441,15 +441,17 @@ def create_app(
             raise HTTPException(status_code=404, detail="السائق أو الحافلة أو الخط غير موجود أو موقوف")
         if bus.route_id != route.id:
             raise HTTPException(status_code=409, detail="الخط المحدد لا يطابق خط الحافلة")
-        if db.query(DriverShift).filter(DriverShift.bus_id == bus.id,
-                                        DriverShift.status == "OPEN").first():
-            raise HTTPException(status_code=409, detail="توجد وردية مفتوحة لهذه الحافلة")
+        if db.query(DriverShift).filter(
+            DriverShift.status == "OPEN",
+            ((DriverShift.bus_id == bus.id) | (DriverShift.driver_id == driver.id)),
+        ).first():
+            raise HTTPException(status_code=409, detail="للسائق أو الحافلة وردية مفتوحة بالفعل")
         shift = DriverShift(driver_id=driver.id, bus_id=bus.id, route_id=route.id,
                             status="OPEN",
                             location_consent_at=datetime.now(timezone.utc)
                             if payload.location_consent else None)
         db.add(shift)
-        db.commit()
+        commit_or_conflict(db, "تعارض في فتح الوردية؛ تحقق من ورديات السائق والحافلة")
         db.refresh(shift)
         return {"id": shift.id, "driver_id": shift.driver_id, "bus_id": shift.bus_id,
                 "route_id": shift.route_id, "status": shift.status,
