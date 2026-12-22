@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
 
-from app.main import create_app
+from app.main import create_app, migrate_legacy_card_number
 
 
 @pytest.fixture
@@ -123,3 +123,45 @@ def test_invalid_values_and_missing_records(client):
     assert missing_bus_route.status_code == 404
     missing_card_topup = client.post("/api/cards/999/topup", json={"amount": 100})
     assert missing_card_topup.status_code == 404
+
+
+
+def test_legacy_database_migration_preserves_cards():
+    legacy_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    with legacy_engine.begin() as connection:
+        connection.exec_driver_sql("""
+            CREATE TABLE cards (
+                id INTEGER PRIMARY KEY,
+                nfc_uid VARCHAR NOT NULL UNIQUE,
+                holder_name VARCHAR NOT NULL,
+                balance FLOAT NOT NULL DEFAULT 0,
+                active INTEGER DEFAULT 1
+            )
+        """)
+        connection.exec_driver_sql("""
+            INSERT INTO cards (id, nfc_uid, holder_name, balance, active)
+            VALUES (1, 'OLD-UID-001', 'بطاقة قديمة', 750, 1)
+        """)
+
+    migrate_legacy_card_number(legacy_engine)
+    migrate_legacy_card_number(legacy_engine)
+
+    with legacy_engine.connect() as connection:
+        columns = {
+            row[1] for row in connection.exec_driver_sql("PRAGMA table_info(cards)")
+        }
+        saved = connection.exec_driver_sql(
+            "SELECT nfc_uid, holder_name, balance FROM cards WHERE id = 1"
+        ).one()
+        index_names = {
+            row[1] for row in connection.exec_driver_sql("PRAGMA index_list(cards)")
+        }
+
+    assert "card_number" in columns
+    assert "ix_cards_card_number" in index_names
+    assert saved == ("OLD-UID-001", "بطاقة قديمة", 750)
+    legacy_engine.dispose()
