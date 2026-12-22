@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import Engine, func
+from sqlalchemy import Engine, func, inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -17,6 +17,23 @@ from .models import Bus, Card, Route, Topup, Trip
 from .schemas import BusCreate, CardCreate, CardNumberAssign, RouteCreate, TopupCreate, TripCreate
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def migrate_legacy_card_number(database_engine: Engine) -> None:
+    """Add the optional printed card number to databases created by older BORJ versions."""
+    inspector = inspect(database_engine)
+    if "cards" not in inspector.get_table_names():
+        return
+    columns = {column["name"] for column in inspector.get_columns("cards")}
+    if "card_number" not in columns:
+        with database_engine.begin() as connection:
+            connection.exec_driver_sql("ALTER TABLE cards ADD COLUMN card_number VARCHAR")
+    indexes = {index["name"] for index in inspect(database_engine).get_indexes("cards")}
+    if "ix_cards_card_number" not in indexes:
+        with database_engine.begin() as connection:
+            connection.exec_driver_sql(
+                "CREATE UNIQUE INDEX ix_cards_card_number ON cards (card_number)"
+            )
 
 
 def create_app(
@@ -55,6 +72,7 @@ def create_app(
                 "Set BORJ_ADMIN_USERNAME and a BORJ_ADMIN_PASSWORD of at least 16 characters."
             )
         Base.metadata.create_all(bind=database_engine)
+        migrate_legacy_card_number(database_engine)
         yield
 
     application = FastAPI(title="BORJ Transit", version="1.0.2", lifespan=lifespan)
