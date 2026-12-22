@@ -376,6 +376,18 @@ def test_center_employee_device_bound_login_and_scope(client):
     me = center_client.get("/api/center/me")
     assert me.status_code == 200
     assert me.json()["center"]["id"] == center["id"]
+
+    card = client.post("/api/cards", json={
+        "nfc_uid": "CENTER-TEST-UID-01", "holder_name": "راكب اختبار"
+    }).json()
+    assigned = client.patch(f"/api/cards/{card['id']}/number", json={
+        "card_number": "BRJ-000001"
+    })
+    assert assigned.status_code == 200
+    lookup = center_client.get("/api/center/cards/BRJ-000001")
+    assert lookup.status_code == 200
+    assert lookup.json()["card_number"] == "BRJ-000001"
+    assert center_client.get("/api/center/cards/BRJ-999999").status_code == 404
     assert center_client.get("/api/cards").status_code == 401
     assert center_client.post("/api/center/logout").status_code == 200
     assert center_client.get("/api/center/me").status_code == 401
