@@ -253,3 +253,51 @@ def test_financial_ledger_is_idempotent_and_bus_reported(client):
         **payload, "event_id": "fare-event-000002"
     })
     assert blocked.status_code == 409
+
+
+
+def test_driver_login_session_and_self_service_shift(client):
+    route = client.post("/api/routes", json={
+        "name": "خط الساحة", "origin": "الساحة", "destination": "المحطة", "fare": 300
+    }).json()
+    bus = client.post("/api/buses", json={
+        "plate_number": "RQA-SELF-01", "route_id": route["id"]
+    }).json()
+    driver = client.post("/api/drivers", json={
+        "full_name": "سائق دخول", "username": "driver-login-01",
+        "password": "Secure-Driver-Password-123"
+    }).json()
+
+    bad_login = client.post("/api/driver/login", json={
+        "username": "driver-login-01", "password": "wrong-password"
+    })
+    assert bad_login.status_code == 401
+
+    login = client.post("/api/driver/login", json={
+        "username": "driver-login-01", "password": "Secure-Driver-Password-123"
+    })
+    assert login.status_code == 200
+    token = login.json()["access_token"]
+    driver_client = TestClient(client.app)
+    driver_client.headers.update({"Authorization": f"Bearer {token}"})
+
+    assert driver_client.get("/api/driver/me").json()["id"] == driver["id"]
+    assert driver_client.get("/api/drivers").status_code == 401
+
+    opened = driver_client.post("/api/driver/shifts", json={
+        "bus_id": bus["id"], "route_id": route["id"], "location_consent": True
+    })
+    assert opened.status_code == 201
+    shift_id = opened.json()["id"]
+    assert opened.json()["location_tracking_enabled"] is True
+
+    duplicate = driver_client.post("/api/driver/shifts", json={
+        "bus_id": bus["id"], "route_id": route["id"]
+    })
+    assert duplicate.status_code == 409
+
+    assert driver_client.post(f"/api/driver/shifts/{shift_id}/end").status_code == 200
+    assert driver_client.get("/api/driver/me").status_code == 200
+    assert driver_client.post("/api/driver/logout").status_code == 200
+    assert driver_client.get("/api/driver/me").status_code == 401
+    driver_client.close()
