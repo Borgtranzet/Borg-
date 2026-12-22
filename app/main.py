@@ -3,12 +3,13 @@ import hmac
 import os
 import hashlib
 import secrets
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.security import HTTPBasic, HTTPBasicCredentials, HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import Engine, func, inspect
@@ -16,8 +17,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from .database import Base, engine
-from .models import Bus, Card, Driver, DriverExpense, DriverShift, FinancialEntry, Route, Topup, Trip
-from .schemas import BusCreate, CardCreate, CardNumberAssign, DriverCreate, DriverExpenseCreate, DriverShiftCreate, FinancialEntryCreate, RouteCreate, TopupCreate, TripCreate
+from .models import Bus, Card, Driver, DriverExpense, DriverSession, DriverShift, FinancialEntry, Route, Topup, Trip
+from .schemas import BusCreate, CardCreate, CardNumberAssign, DriverCreate, DriverExpenseCreate, DriverLogin, DriverShiftCreate, DriverShiftSelfCreate, FinancialEntryCreate, RouteCreate, TopupCreate, TripCreate
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -67,6 +68,28 @@ def create_app(
             yield db
         finally:
             db.close()
+
+    bearer_auth = HTTPBearer(auto_error=False)
+
+    def require_driver(
+        credentials: HTTPAuthorizationCredentials | None = Depends(bearer_auth),
+        db: Session = Depends(get_db),
+    ):
+        if credentials is None or credentials.scheme.lower() != "bearer":
+            raise HTTPException(status_code=401, detail="يلزم تسجيل دخول السائق")
+        token_hash = hashlib.sha256(credentials.credentials.encode("utf-8")).hexdigest()
+        now = int(time.time())
+        session = db.query(DriverSession).filter(
+            DriverSession.token_hash == token_hash,
+            DriverSession.revoked_at_epoch.is_(None),
+            DriverSession.expires_at_epoch > now,
+        ).first()
+        if not session:
+            raise HTTPException(status_code=401, detail="جلسة السائق منتهية أو ملغاة")
+        driver = db.query(Driver).filter(Driver.id == session.driver_id, Driver.active == 1).first()
+        if not driver:
+            raise HTTPException(status_code=401, detail="حساب السائق موقوف")
+        return driver
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -282,6 +305,106 @@ def create_app(
         db.refresh(driver)
         return {"id": driver.id, "full_name": driver.full_name,
                 "username": driver.username, "active": bool(driver.active)}
+
+    @application.post("/api/driver/login")
+    def driver_login(payload: DriverLogin, db: Session = Depends(get_db)):
+        driver = db.query(Driver).filter(
+            Driver.username == payload.username,
+            Driver.active == 1,
+        ).first()
+        valid = False
+        if driver:
+            try:
+                salt_hex, digest_hex = driver.password_hash.split("$", 1)
+                calculated = hashlib.scrypt(
+                    payload.password.encode("utf-8"),
+                    salt=bytes.fromhex(salt_hex), n=2**14, r=8, p=1,
+                )
+                valid = hmac.compare_digest(calculated.hex(), digest_hex)
+            except (ValueError, TypeError):
+                valid = False
+        if not valid:
+            raise HTTPException(status_code=401, detail="اسم المستخدم أو كلمة المرور غير صحيحة")
+        token = secrets.token_urlsafe(32)
+        now = int(time.time())
+        db.add(DriverSession(
+            driver_id=driver.id,
+            token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+            expires_at_epoch=now + 12 * 60 * 60,
+        ))
+        db.commit()
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "expires_in": 43200,
+            "driver": {"id": driver.id, "full_name": driver.full_name, "username": driver.username},
+        }
+
+    @application.get("/api/driver/me")
+    def driver_me(driver: Driver = Depends(require_driver)):
+        return {"id": driver.id, "full_name": driver.full_name, "username": driver.username}
+
+    @application.post("/api/driver/logout")
+    def driver_logout(
+        credentials: HTTPAuthorizationCredentials = Depends(bearer_auth),
+        db: Session = Depends(get_db),
+        _driver: Driver = Depends(require_driver),
+    ):
+        token_hash = hashlib.sha256(credentials.credentials.encode("utf-8")).hexdigest()
+        session = db.query(DriverSession).filter(
+            DriverSession.token_hash == token_hash,
+            DriverSession.revoked_at_epoch.is_(None),
+        ).first()
+        if session:
+            session.revoked_at_epoch = int(time.time())
+            db.commit()
+        return {"status": "logged_out"}
+
+    @application.post("/api/driver/shifts", status_code=201)
+    def driver_start_shift(
+        payload: DriverShiftSelfCreate,
+        db: Session = Depends(get_db),
+        driver: Driver = Depends(require_driver),
+    ):
+        bus = db.query(Bus).filter(Bus.id == payload.bus_id, Bus.active == 1).first()
+        route = db.query(Route).filter(Route.id == payload.route_id).first()
+        if not bus or not route:
+            raise HTTPException(status_code=404, detail="الحافلة أو الخط غير موجود أو موقوف")
+        if bus.route_id != route.id:
+            raise HTTPException(status_code=409, detail="الخط المحدد لا يطابق خط الحافلة")
+        open_shift = db.query(DriverShift).filter(
+            DriverShift.status == "OPEN",
+            ((DriverShift.bus_id == bus.id) | (DriverShift.driver_id == driver.id)),
+        ).first()
+        if open_shift:
+            raise HTTPException(status_code=409, detail="لديك أو للحافلة وردية مفتوحة بالفعل")
+        shift = DriverShift(
+            driver_id=driver.id, bus_id=bus.id, route_id=route.id, status="OPEN",
+            location_consent_at=datetime.now(timezone.utc) if payload.location_consent else None,
+        )
+        db.add(shift)
+        commit_or_conflict(db, "تعارض في فتح الوردية؛ تحقق من ورديات السائق والحافلة")
+        db.refresh(shift)
+        return {"id": shift.id, "driver_id": shift.driver_id, "bus_id": shift.bus_id,
+                "route_id": shift.route_id, "status": shift.status,
+                "location_tracking_enabled": bool(shift.location_consent_at)}
+
+    @application.post("/api/driver/shifts/{shift_id}/end")
+    def driver_end_shift(
+        shift_id: int,
+        db: Session = Depends(get_db),
+        driver: Driver = Depends(require_driver),
+    ):
+        shift = db.query(DriverShift).filter(
+            DriverShift.id == shift_id, DriverShift.driver_id == driver.id,
+            DriverShift.status == "OPEN",
+        ).first()
+        if not shift:
+            raise HTTPException(status_code=404, detail="وردية السائق المفتوحة غير موجودة")
+        shift.status = "CLOSED"
+        shift.ended_at = datetime.now(timezone.utc)
+        db.commit()
+        return {"id": shift.id, "status": shift.status, "ended_at": shift.ended_at}
 
     @application.get("/api/drivers")
     def list_drivers(db: Session = Depends(get_db),
