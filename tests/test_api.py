@@ -213,3 +213,43 @@ def test_driver_shift_and_expense_workflow(client):
     assert ended.status_code == 200
     assert ended.json()["status"] == "CLOSED"
     assert client.post(f"/api/driver-shifts/{shift['id']}/end").status_code == 404
+
+
+
+def test_financial_ledger_is_idempotent_and_bus_reported(client):
+    route = client.post("/api/routes", json={
+        "name": "خط الحسابات", "origin": "المركز", "destination": "الجامعة", "fare": 400
+    }).json()
+    bus = client.post("/api/buses", json={
+        "plate_number": "RQA-FIN-01", "route_id": route["id"]
+    }).json()
+    driver = client.post("/api/drivers", json={
+        "full_name": "سائق مالي", "username": "driver-fin-01",
+        "password": "Finance-Test-Password-123"
+    }).json()
+    shift = client.post("/api/driver-shifts", json={
+        "driver_id": driver["id"], "bus_id": bus["id"], "route_id": route["id"]
+    }).json()
+
+    payload = {
+        "event_id": "fare-event-000001", "shift_id": shift["id"],
+        "entry_type": "FARE_INCOME", "amount_minor": 400,
+        "currency": "SYP", "source": "ADMIN_TEST"
+    }
+    created = client.post("/api/financial-entries", json=payload)
+    assert created.status_code == 201
+    duplicate = client.post("/api/financial-entries", json=payload)
+    assert duplicate.status_code == 409
+
+    report = client.get(f"/api/bus-finance/{bus['id']}")
+    assert report.status_code == 200
+    assert report.json()["totals_by_currency"]["SYP"]["income_minor"] == 400
+    driver_report = client.get(f"/api/driver-finance/{driver['id']}")
+    assert driver_report.status_code == 200
+    assert driver_report.json()["totals_by_currency"]["SYP"]["net_minor"] == 400
+
+    assert client.post(f"/api/driver-shifts/{shift['id']}/end").status_code == 200
+    blocked = client.post("/api/financial-entries", json={
+        **payload, "event_id": "fare-event-000002"
+    })
+    assert blocked.status_code == 409
