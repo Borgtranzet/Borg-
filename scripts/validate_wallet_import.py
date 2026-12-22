@@ -42,6 +42,7 @@ def validate(path):
         "inactive_cards": 0,
         "total_balance_syp": 0,
         "issues": [],
+        "issue_count": 0,
         "safe_to_import": False,
     }
     seen_ids, seen_numbers = set(), set()
@@ -51,6 +52,7 @@ def validate(path):
         missing = sorted(REQUIRED - headers)
         if missing:
             report["issues"].append({"row": 1, "reason": "missing columns: " + ", ".join(missing)})
+            report["issue_count"] = len(report["issues"])
             return report
         for line, row in enumerate(reader, start=2):
             report["rows"] += 1
