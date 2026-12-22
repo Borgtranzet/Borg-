@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .database import Base, engine
 from .models import Bus, Card, Driver, DriverExpense, DriverShift, FinancialEntry, Route, Topup, Trip
-from .schemas import BusCreate, CardCreate, CardNumberAssign, DriverCreate, DriverExpenseCreate, DriverShiftCreate, RouteCreate, TopupCreate, TripCreate
+from .schemas import BusCreate, CardCreate, CardNumberAssign, DriverCreate, DriverExpenseCreate, DriverShiftCreate, FinancialEntryCreate, RouteCreate, TopupCreate, TripCreate
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -341,6 +341,62 @@ def create_app(
         return {"id": expense.id, "shift_id": expense.shift_id,
                 "amount_minor": expense.amount_minor, "currency": expense.currency,
                 "category": expense.category, "status": expense.status}
+
+    @application.post("/api/financial-entries", status_code=201)
+    def create_financial_entry(payload: FinancialEntryCreate, db: Session = Depends(get_db),
+                                _admin: str = Depends(require_admin)):
+        # Admin-only append operation. Existing entries are never edited or deleted by this API.
+        if payload.amount_minor == 0:
+            raise HTTPException(status_code=422, detail="قيمة القيد لا يمكن أن تكون صفراً")
+        duplicate = db.query(FinancialEntry).filter(
+            FinancialEntry.event_id == payload.event_id
+        ).first()
+        if duplicate:
+            raise HTTPException(status_code=409, detail="تم تسجيل هذا الحدث المالي مسبقاً")
+        shift = db.query(DriverShift).filter(DriverShift.id == payload.shift_id).first()
+        if not shift:
+            raise HTTPException(status_code=404, detail="الوردية غير موجودة")
+        if shift.status != "OPEN":
+            raise HTTPException(status_code=409, detail="لا يمكن إضافة قيد إلى وردية مغلقة")
+        entry = FinancialEntry(
+            event_id=payload.event_id, shift_id=shift.id,
+            driver_id=shift.driver_id, bus_id=shift.bus_id,
+            entry_type=payload.entry_type, amount_minor=payload.amount_minor,
+            currency=payload.currency.upper(), source=payload.source,
+            note=payload.note,
+        )
+        db.add(entry)
+        commit_or_conflict(db, "معرّف الحدث المالي مستخدم بالفعل")
+        db.refresh(entry)
+        return {"id": entry.id, "event_id": entry.event_id,
+                "driver_id": entry.driver_id, "bus_id": entry.bus_id,
+                "shift_id": entry.shift_id, "entry_type": entry.entry_type,
+                "amount_minor": entry.amount_minor, "currency": entry.currency,
+                "source": entry.source, "created_at": entry.created_at}
+
+    @application.get("/api/bus-finance/{bus_id}")
+    def bus_finance(bus_id: int, db: Session = Depends(get_db),
+                    _admin: str = Depends(require_admin)):
+        bus = db.query(Bus).filter(Bus.id == bus_id).first()
+        if not bus:
+            raise HTTPException(status_code=404, detail="الحافلة غير موجودة")
+        entries = db.query(FinancialEntry).filter(
+            FinancialEntry.bus_id == bus_id
+        ).order_by(FinancialEntry.id.desc()).all()
+        totals = {}
+        for entry in entries:
+            bucket = totals.setdefault(entry.currency, {"income_minor": 0, "expense_minor": 0})
+            bucket["income_minor" if entry.amount_minor > 0 else "expense_minor"] += abs(entry.amount_minor)
+        return {
+            "bus_id": bus.id, "plate_number": bus.plate_number,
+            "totals_by_currency": {
+                currency: {**v, "net_minor": v["income_minor"] - v["expense_minor"]}
+                for currency, v in totals.items()},
+            "entries": [{"id": e.id, "event_id": e.event_id,
+                         "entry_type": e.entry_type, "amount_minor": e.amount_minor,
+                         "currency": e.currency, "source": e.source,
+                         "created_at": e.created_at} for e in entries]
+        }
 
     @application.get("/api/driver-finance/{driver_id}")
     def driver_finance(driver_id: int, db: Session = Depends(get_db),
