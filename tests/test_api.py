@@ -387,6 +387,14 @@ def test_center_employee_device_bound_login_and_scope(client):
     lookup = center_client.get("/api/center/cards/BRJ-000001")
     assert lookup.status_code == 200
     assert lookup.json()["card_number"] == "BRJ-000001"
+
+    # v2 lookup must not silently expose or copy the legacy Float balance.
+    v2_lookup = center_client.get("/api/center/v2/cards/BRJ-000001")
+    assert v2_lookup.status_code == 200
+    assert v2_lookup.json()["wallet_version"] == 2
+    assert v2_lookup.json()["wallet_status"] == "NOT_INITIALIZED"
+    assert v2_lookup.json()["balance_syp"] is None
+    assert v2_lookup.json()["currency"] == "SYP"
     assert center_client.get("/api/center/cards/BRJ-999999").status_code == 404
     assert center_client.get("/api/cards").status_code == 401
     assert center_client.post("/api/center/logout").status_code == 200
