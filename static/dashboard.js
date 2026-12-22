@@ -69,8 +69,9 @@ async function initialize() {
     const tripCardSelect = document.querySelector('#trip-form select[name="card_uid"]');
     tripCardSelect.replaceChildren(new Option("اختر بطاقة", ""));
     cards.forEach((card) => {
-      cardSelect.add(new Option(`${card.holder_name} - ${card.nfc_uid}`, card.id));
-      tripCardSelect.add(new Option(`${card.holder_name} - ${card.nfc_uid}`, card.nfc_uid));
+      const printed = card.card_number ? `رقم ${card.card_number}` : "دون رقم مطبوع";
+      cardSelect.add(new Option(`${printed} - ${card.holder_name}`, card.id));
+      tripCardSelect.add(new Option(`${printed} - ${card.holder_name}`, card.nfc_uid));
     });
   } catch (error) {
     showNotice(error.message, true);
