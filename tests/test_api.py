@@ -392,3 +392,76 @@ def test_center_employee_device_bound_login_and_scope(client):
     assert center_client.post("/api/center/logout").status_code == 200
     assert center_client.get("/api/center/me").status_code == 401
     center_client.close()
+
+
+def test_wallet_v2_isolated_integer_syp_and_idempotent():
+    from sqlalchemy.orm import sessionmaker
+    from app.database import Base
+    from app.models import Card, WalletAccount, WalletTransaction
+    from app.wallet import (
+        IdempotencyConflict, InsufficientFunds, open_wallet_account,
+        post_wallet_transaction,
+    )
+
+    wallet_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=wallet_engine)
+    Session = sessionmaker(bind=wallet_engine, autocommit=False, autoflush=False)
+    db = Session()
+    try:
+        card = Card(nfc_uid="WALLET-V2-UID-01", holder_name="اختبار محفظة", balance=275.0)
+        db.add(card)
+        db.commit()
+        db.refresh(card)
+
+        account = open_wallet_account(db, card.id)
+        assert account.balance_syp == 0
+        # Legacy balance is intentionally unchanged and not silently imported.
+        db.refresh(card)
+        assert card.balance == 275.0
+
+        credit = post_wallet_transaction(
+            db, card_id=card.id, amount_syp=1000,
+            idempotency_key="center-credit-event-0001",
+            kind="CENTER_CREDIT", reference="CENTER-RECEIPT-1",
+        )
+        assert credit.balance_after_syp == 1000
+
+        retry = post_wallet_transaction(
+            db, card_id=card.id, amount_syp=1000,
+            idempotency_key="center-credit-event-0001",
+            kind="CENTER_CREDIT", reference="CENTER-RECEIPT-1",
+        )
+        assert retry.id == credit.id
+        assert db.query(WalletTransaction).count() == 1
+
+        with pytest.raises(IdempotencyConflict):
+            post_wallet_transaction(
+                db, card_id=card.id, amount_syp=2000,
+                idempotency_key="center-credit-event-0001",
+                kind="CENTER_CREDIT", reference="CENTER-RECEIPT-1",
+            )
+
+        debit = post_wallet_transaction(
+            db, card_id=card.id, amount_syp=-300,
+            idempotency_key="fare-event-0001", kind="FARE_DEBIT",
+        )
+        assert debit.balance_after_syp == 700
+
+        with pytest.raises(InsufficientFunds):
+            post_wallet_transaction(
+                db, card_id=card.id, amount_syp=-701,
+                idempotency_key="fare-event-insufficient",
+                kind="FARE_DEBIT",
+            )
+
+        account = db.query(WalletAccount).filter_by(card_id=card.id).one()
+        assert account.balance_syp == 700
+        db.refresh(card)
+        assert card.balance == 275.0
+    finally:
+        db.close()
+        wallet_engine.dispose()
