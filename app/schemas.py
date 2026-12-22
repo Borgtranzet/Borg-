@@ -36,3 +36,25 @@ class TopupCreate(BaseModel):
 class TripCreate(BaseModel):
     card_uid: Identifier
     bus_id: int = Field(gt=0)
+
+
+
+class DriverCreate(BaseModel):
+    full_name: ShortText
+    username: Identifier
+    password: Annotated[str, StringConstraints(min_length=12, max_length=128)]
+
+
+class DriverShiftCreate(BaseModel):
+    driver_id: int = Field(gt=0)
+    bus_id: int = Field(gt=0)
+    route_id: int = Field(gt=0)
+    location_consent: bool = False
+
+
+class DriverExpenseCreate(BaseModel):
+    shift_id: int = Field(gt=0)
+    amount_minor: int = Field(gt=0)
+    currency: Annotated[str, StringConstraints(min_length=3, max_length=3)] = "SYP"
+    category: ShortText
+    note: Annotated[str, StringConstraints(max_length=500)] | None = None
