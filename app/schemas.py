@@ -69,3 +69,9 @@ class FinancialEntryCreate(BaseModel):
     currency: Annotated[str, StringConstraints(min_length=3, max_length=3)] = "SYP"
     source: Annotated[str, StringConstraints(min_length=2, max_length=40)]
     note: Annotated[str, StringConstraints(max_length=500)] | None = None
+
+
+
+class DriverLogin(BaseModel):
+    username: Identifier
+    password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
