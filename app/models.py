@@ -47,6 +47,35 @@ class Trip(Base):
 
 
 
+class Center(Base):
+    __tablename__ = "centers"
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, nullable=False)
+    code = Column(String, nullable=False, unique=True, index=True)
+    active = Column(Integer, nullable=False, default=1)
+
+
+class CenterEmployee(Base):
+    __tablename__ = "center_employees"
+    id = Column(Integer, primary_key=True, index=True)
+    center_id = Column(Integer, ForeignKey("centers.id"), nullable=False, index=True)
+    full_name = Column(String, nullable=False)
+    username = Column(String, nullable=False, unique=True, index=True)
+    password_hash = Column(String, nullable=False)
+    device_id = Column(String, nullable=False)
+    active = Column(Integer, nullable=False, default=1)
+
+
+class CenterSession(Base):
+    __tablename__ = "center_sessions"
+    id = Column(Integer, primary_key=True, index=True)
+    employee_id = Column(Integer, ForeignKey("center_employees.id"), nullable=False, index=True)
+    token_hash = Column(String, nullable=False, unique=True, index=True)
+    expires_at_epoch = Column(Integer, nullable=False, index=True)
+    revoked_at_epoch = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
 class Driver(Base):
     __tablename__ = "drivers"
     id = Column(Integer, primary_key=True, index=True)
