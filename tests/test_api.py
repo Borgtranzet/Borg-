@@ -398,6 +398,11 @@ def test_center_employee_device_bound_login_and_scope(client):
     assert v2_lookup.json()["wallet_status"] == "NOT_INITIALIZED"
     assert v2_lookup.json()["balance_syp"] is None
     assert v2_lookup.json()["currency"] == "SYP"
+    wallet_status = center_client.get("/api/center/wallet")
+    assert wallet_status.status_code == 200
+    assert wallet_status.json()["center_id"] == center["id"]
+    assert wallet_status.json()["wallet_status"] == "NOT_INITIALIZED"
+    assert wallet_status.json()["balance_syp"] is None
     receipts = center_client.get("/api/center/receipts")
     assert receipts.status_code == 200
     assert receipts.json()["center_id"] == center["id"]
