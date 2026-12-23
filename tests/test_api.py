@@ -37,6 +37,9 @@ def test_health_and_dashboard(client):
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+    readiness = client.get("/ready")
+    assert readiness.status_code == 200
+    assert readiness.json()["database"] == "ok"
     dashboard = client.get("/")
     assert dashboard.status_code == 200
     assert "إدارة النقل" in dashboard.text
