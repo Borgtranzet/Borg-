@@ -45,9 +45,17 @@ def create_app(
     admin_username: str | None = None,
     admin_password: str | None = None,
     financial_operations_enabled: bool | None = None,
+    transport_manager_username: str | None = None,
+    transport_manager_password: str | None = None,
 ) -> FastAPI:
     admin_username = admin_username or os.getenv("BORJ_ADMIN_USERNAME")
     admin_password = admin_password or os.getenv("BORJ_ADMIN_PASSWORD")
+    transport_manager_username = transport_manager_username or os.getenv("BORJ_TRANSPORT_MANAGER_USERNAME")
+    transport_manager_password = transport_manager_password or os.getenv("BORJ_TRANSPORT_MANAGER_PASSWORD")
+    if bool(transport_manager_username) != bool(transport_manager_password):
+        raise RuntimeError("Set both BORJ_TRANSPORT_MANAGER_USERNAME and BORJ_TRANSPORT_MANAGER_PASSWORD.")
+    if transport_manager_password and len(transport_manager_password) < 16:
+        raise RuntimeError("BORJ_TRANSPORT_MANAGER_PASSWORD must be at least 16 characters.")
 
     session_factory = sessionmaker(autocommit=False, autoflush=False, bind=database_engine)
     if financial_operations_enabled is None:
@@ -65,6 +73,17 @@ def create_app(
             raise HTTPException(
                 status_code=401,
                 detail="بيانات الدخول غير صحيحة",
+                headers={"WWW-Authenticate": "Basic"},
+            )
+        return credentials.username
+
+    def require_transport_manager(credentials: HTTPBasicCredentials = Depends(basic_auth)):
+        username_matches = hmac.compare_digest(credentials.username, transport_manager_username or "")
+        password_matches = hmac.compare_digest(credentials.password, transport_manager_password or "")
+        if not (transport_manager_username and transport_manager_password and username_matches and password_matches):
+            raise HTTPException(
+                status_code=401,
+                detail="بيانات دخول مدير النقل غير صحيحة",
                 headers={"WWW-Authenticate": "Basic"},
             )
         return credentials.username
@@ -354,6 +373,39 @@ def create_app(
         }
 
 
+    @application.get("/api/manager/operations")
+    def manager_operations(
+        db: Session = Depends(get_db),
+        _manager: str = Depends(require_transport_manager),
+    ):
+        """Read-only operational view. Deliberately excludes cards and financial data."""
+        active_shifts = (
+            db.query(DriverShift, Bus, Route, Driver)
+            .join(Bus, DriverShift.bus_id == Bus.id)
+            .join(Route, DriverShift.route_id == Route.id)
+            .join(Driver, DriverShift.driver_id == Driver.id)
+            .filter(DriverShift.status == "OPEN")
+            .order_by(DriverShift.started_at.desc())
+            .all()
+        )
+        return {
+            "routes": [
+                {"id": route.id, "name": route.name, "origin": route.origin,
+                 "destination": route.destination}
+                for route in db.query(Route).order_by(Route.id).all()
+            ],
+            "buses": [
+                {"id": bus.id, "plate_number": bus.plate_number,
+                 "route_id": bus.route_id, "active": bool(bus.active)}
+                for bus in db.query(Bus).order_by(Bus.id).all()
+            ],
+            "active_shifts": [
+                {"shift_id": shift.id, "bus_id": bus.id, "plate_number": bus.plate_number,
+                 "route_name": route.name, "driver_name": driver.full_name,
+                 "status": shift.status, "started_at": shift.started_at.isoformat()}
+                for shift, bus, route, driver in active_shifts
+            ],
+        }
 
     @application.post("/api/centers", status_code=201)
     def create_center(payload: CenterCreate, db: Session = Depends(get_db),
