@@ -6,7 +6,8 @@
 - Blueprint: `render.yaml`
 - اسم الخدمة: `borj-transit-demo`
 - الفرع: `borj-secure-development`
-- فحص الصحة: `/health`
+- فحص الجاهزية (يتحقق من اتصال قاعدة البيانات): `/ready`
+- فحص الخدمة الأساسي: `/health`
 - اسم مستخدم الإدارة: `admin`
 - كلمة مرور الإدارة يولّدها Render تلقائياً؛ لا تضعها في GitHub ولا ترسلها في المحادثة.
 
