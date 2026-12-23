@@ -648,6 +648,7 @@ def create_app(
     @application.post("/api/driver-expenses", status_code=201)
     def create_driver_expense(payload: DriverExpenseCreate, db: Session = Depends(get_db),
                               _admin: str = Depends(require_admin)):
+        require_financial_operations()
         shift = db.query(DriverShift).filter(DriverShift.id == payload.shift_id).first()
         if not shift:
             raise HTTPException(status_code=404, detail="الوردية غير موجودة")
@@ -664,6 +665,7 @@ def create_app(
     @application.post("/api/financial-entries", status_code=201)
     def create_financial_entry(payload: FinancialEntryCreate, db: Session = Depends(get_db),
                                 _admin: str = Depends(require_admin)):
+        require_financial_operations()
         # Admin-only append operation. Existing entries are never edited or deleted by this API.
         if payload.amount_minor == 0:
             raise HTTPException(status_code=422, detail="قيمة القيد لا يمكن أن تكون صفراً")
