@@ -1,38 +1,46 @@
 # BORJ Center Wallet v2 — readiness review
 
-## Verified repository state
+## Verified repository state (2026-12-23)
 
-- Branch: `borj-secure-development`
-- The v2 card lookup endpoint exists at `GET /api/center/v2/cards/{card_number}`.
-- The isolated wallet posting primitives exist in `app/wallet.py`.
-- Center wallet balance/transaction tables exist in `app/models.py`.
-- The current center API does **not** expose a center-funding endpoint or a center-to-card top-up endpoint.
-- The legacy center lookup still returns the legacy floating-point balance. It must remain clearly labelled as legacy and must not be used by a v2 payment client.
-- The known Wallet v2 commit `ce3f961e05857e7ef92a844381619ee071b62d14` has a successful GitHub Actions test run (run 51133107023).
+- All work is isolated on branch `borj-secure-development`; the default `main` branch has not been changed.
+- Center employee login, center-scoped receipt history and read-only center float status exist.
+- `POST /api/center/v2/topups` is implemented and requires an authenticated center employee.
+- Request fields: `card_number`, positive integer `amount_syp`, and unique `idempotency_key`.
+- The service `topup_passenger_wallet_from_center` posts a center debit and passenger Wallet v2 credit in one database transaction.
+- Both journal entries use the same unique idempotency key and receipt reference. Same-payload retries return the existing receipt; conflicting reuse is rejected.
+- The legacy `cards.balance` value and legacy `topups` table are not modified by the v2 service.
+- The endpoint is guarded by `BORJ_ENABLE_FINANCIAL_OPERATIONS`; the application default and Render blueprint value are both `false`.
+- The unit/integration tests cover atomic movement, retries, overdraft rejection, legacy balance isolation and disabled-mode access. See the latest GitHub Actions run before treating the latest changes as verified.
 
-## Production blockers
+## Important deployment status
 
-1. **No live top-up API:** Center employee login and card lookup do not yet authorize a wallet credit.
-2. **No funded float lifecycle:** A center must receive an auditable, externally reconciled funding entry before it can top up passenger wallets. An administrator's manual assertion is not bank settlement evidence.
-3. **Atomic double-entry posting:** A top-up must debit the center float and credit the passenger wallet in one database transaction. Any failure must roll back both sides.
-4. **Idempotency:** The same request key and same payload must return the original receipt; a reused key with a different payload must be rejected.
-5. **Concurrency:** Balance updates must be conditional SQL updates and protected by database constraints/transactions, not read-then-write arithmetic in application memory.
-6. **Legacy isolation:** v2 operations must never update `cards.balance` or `topups`. Existing legacy endpoints must not be called by v2 clients.
-7. **Receipt and reconciliation:** Every operation needs a unique receipt, employee, center, card, amount, timestamp, and before/after balances. Daily totals must reconcile center debits to card credits.
-8. **Device security:** The current `device_id` is a client-supplied string, not strong device attestation. Do not treat it as proof of a trusted physical device.
-9. **Operational safety:** Do not activate production charging until the backend is deployed over HTTPS, secrets are provisioned outside Git, backups are restore-tested, and staging tests pass against a restored copy.
+- A Render blueprint exists for a free demo web service in Frankfurt, but repository changes alone do not prove that the service has been created or deployed.
+- The current blueprint does not provision a PostgreSQL database or persistent disk. Do not store real balances or passenger funds in its ephemeral SQLite configuration.
+- No live deployment, production database, bank settlement integration, physical NFC transaction, or field acceptance test has been verified.
+- `device_id` is currently a client-supplied identifier, not hardware attestation or cryptographic device authentication.
 
-## Required acceptance tests before real charging
+## Remaining production blockers
 
-- Underfunded center: reject with no card credit and no ledger row.
-- Successful top-up: center debit equals card credit exactly.
-- Retry with same key: one receipt and one debit/credit pair only.
-- Same key with changed amount/card: reject.
+1. Provision managed PostgreSQL and configure a private `DATABASE_URL`; test migrations and backup/restore on staging.
+2. Add a versioned database migration system. `create_all` is not a substitute for controlled schema migrations on an existing production database.
+3. Build an admin-only center-funding approval workflow with settlement evidence, maker/checker approval, limits, and immutable audit records. Never fund float based only on a manual balance edit.
+4. Add concurrent transaction tests against PostgreSQL, including simultaneous retries and simultaneous debits competing for the same float.
+5. Strengthen center-device authentication, session revocation, rate limits, HTTPS-only deployment, secret rotation, and audit monitoring.
+6. Reconcile center float debits against passenger wallet credits and provide daily exception reports.
+7. Test NFC card technology and device compatibility on the actual CARDLAN terminals; do not assume UID-only reads prevent cloning.
+8. Complete controlled pilot acceptance with test cards and no real money, then independent reconciliation and operational sign-off.
+
+## Acceptance tests before real charging
+
+- Underfunded center: reject without crediting the passenger or writing a partial journal.
+- Successful top-up: center debit equals passenger credit exactly.
+- Same idempotency key and same payload: one receipt and one debit/credit pair only.
+- Same key with changed amount, card, or employee: reject.
 - Inactive center, employee, card, or wallet: reject.
-- Two concurrent top-ups against the same center float: never overspend.
-- Legacy card balance and legacy top-up rows remain byte-for-byte unchanged.
-- Reconciliation: sum of center top-up debits equals sum of wallet credits for each batch.
+- Concurrent top-ups: never overspend center float or create duplicate credits.
+- Legacy card balance and legacy top-up rows remain unchanged.
+- Batch reconciliation: center top-up debits equal passenger wallet credits.
 
-## Migration rule
+## Legacy balance rule
 
-Legacy balances are confirmed to be whole **new Syrian pounds**, conversion factor 1. A balance of 300 remains 300 SYP. Do not import until the authorized legacy export is supplied, independently reconciled, and tested in an isolated staging database.
+The legacy BORJ PAY balance is maintained separately. Do not migrate it automatically. Any migration must use an authorized export, preserve the confirmed 1:1 unit mapping for new Syrian pounds, and pass independent reconciliation in an isolated staging database.
