@@ -5,7 +5,7 @@ services:
     plan: free
     region: frankfurt
     branch: borj-secure-development
-    healthCheckPath: /health
+    healthCheckPath: /ready
     envVars:
       - key: BORJ_ADMIN_USERNAME
         value: admin
