@@ -143,3 +143,182 @@ def post_center_wallet_transaction(
         raise CenterWalletIdempotencyConflict("duplicate receipt or conflicting transaction")
     db.refresh(entry)
     return entry
+
+
+def topup_passenger_wallet_from_center(
+    db,
+    *,
+    center_id: int,
+    card_id: int,
+    amount_syp: int,
+    idempotency_key: str,
+    employee_id: int,
+    receipt_number: str | None = None,
+):
+    """Atomically debit center float and credit the isolated v2 card wallet.
+
+    The legacy floating-point Card.balance is never read or changed. Both
+    journal rows and both balances commit in one database transaction.
+    """
+    from .models import Card, CenterEmployee, WalletAccount, WalletTransaction
+
+    if isinstance(amount_syp, bool) or not isinstance(amount_syp, int) or amount_syp <= 0:
+        raise CenterWalletError("قيمة الشحن يجب أن تكون عدداً صحيحاً موجباً")
+    if not idempotency_key or len(idempotency_key) > 128:
+        raise CenterWalletError("مفتاح العملية غير صالح")
+    if not employee_id:
+        raise CenterWalletError("موظف المركز مطلوب")
+
+    center_entry = db.query(CenterWalletTransaction).filter_by(
+        idempotency_key=idempotency_key
+    ).first()
+    card_entry = db.query(WalletTransaction).filter_by(
+        idempotency_key=idempotency_key
+    ).first()
+    if center_entry or card_entry:
+        same = bool(
+            center_entry and card_entry
+            and center_entry.center_id == center_id
+            and center_entry.card_id == card_id
+            and center_entry.employee_id == employee_id
+            and center_entry.amount_syp == -amount_syp
+            and center_entry.kind == "PASSENGER_TOPUP"
+            and card_entry.card_id == card_id
+            and card_entry.amount_syp == amount_syp
+            and card_entry.kind == "CENTER_TOPUP"
+            and card_entry.reference == center_entry.receipt_number
+            and (not receipt_number or receipt_number == center_entry.receipt_number)
+        )
+        if not same:
+            raise CenterWalletIdempotencyConflict(
+                "مفتاح العملية مستخدم مسبقاً لعملية مختلفة أو غير مكتملة"
+            )
+        return {
+            "receipt_number": center_entry.receipt_number,
+            "center_balance_syp": center_entry.balance_after_syp,
+            "card_balance_syp": card_entry.balance_after_syp,
+            "center_transaction_id": center_entry.id,
+            "card_transaction_id": card_entry.id,
+            "replayed": True,
+        }
+
+    employee = db.query(CenterEmployee).filter(
+        CenterEmployee.id == employee_id,
+        CenterEmployee.center_id == center_id,
+        CenterEmployee.active == 1,
+    ).first()
+    center = db.query(Center).filter(
+        Center.id == center_id, Center.active == 1
+    ).first()
+    card = db.query(Card).filter(
+        Card.id == card_id, Card.active == 1
+    ).first()
+    if not employee or not center:
+        raise CenterWalletError("موظف المركز أو المركز غير صالح")
+    if not card:
+        raise CenterWalletError("البطاقة غير موجودة أو موقوفة")
+
+    center_account = db.query(CenterWalletAccount).filter(
+        CenterWalletAccount.center_id == center_id,
+        CenterWalletAccount.currency == "SYP",
+        CenterWalletAccount.status == "ACTIVE",
+    ).first()
+    if not center_account:
+        raise CenterWalletError("محفظة المركز غير مهيأة أو موقوفة")
+
+    card_account = db.query(WalletAccount).filter(
+        WalletAccount.card_id == card_id,
+        WalletAccount.currency == "SYP",
+        WalletAccount.status == "ACTIVE",
+    ).first()
+    if not card_account:
+        card_account = WalletAccount(
+            card_id=card_id, balance_syp=0, currency="SYP", status="ACTIVE"
+        )
+        db.add(card_account)
+        db.flush()
+
+    changed = db.query(CenterWalletAccount).filter(
+        CenterWalletAccount.id == center_account.id,
+        CenterWalletAccount.status == "ACTIVE",
+        CenterWalletAccount.balance_syp >= amount_syp,
+    ).update(
+        {CenterWalletAccount.balance_syp: CenterWalletAccount.balance_syp - amount_syp},
+        synchronize_session=False,
+    )
+    if changed != 1:
+        db.rollback()
+        raise CenterWalletInsufficientFunds("رصيد المركز غير كافٍ")
+
+    db.query(WalletAccount).filter(
+        WalletAccount.id == card_account.id,
+        WalletAccount.status == "ACTIVE",
+    ).update(
+        {WalletAccount.balance_syp: WalletAccount.balance_syp + amount_syp},
+        synchronize_session=False,
+    )
+    db.refresh(center_account)
+    db.refresh(card_account)
+
+    receipt = receipt_number or "BORJ-TU-" + secrets.token_hex(12).upper()
+    center_entry = CenterWalletTransaction(
+        center_id=center_id,
+        employee_id=employee_id,
+        card_id=card_id,
+        idempotency_key=idempotency_key,
+        receipt_number=receipt,
+        kind="PASSENGER_TOPUP",
+        amount_syp=-amount_syp,
+        balance_after_syp=center_account.balance_syp,
+        currency="SYP",
+    )
+    card_entry = WalletTransaction(
+        card_id=card_id,
+        idempotency_key=idempotency_key,
+        kind="CENTER_TOPUP",
+        amount_syp=amount_syp,
+        balance_after_syp=card_account.balance_syp,
+        reference=receipt,
+        currency="SYP",
+    )
+    db.add_all([center_entry, card_entry])
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        center_entry = db.query(CenterWalletTransaction).filter_by(
+            idempotency_key=idempotency_key
+        ).first()
+        card_entry = db.query(WalletTransaction).filter_by(
+            idempotency_key=idempotency_key
+        ).first()
+        if (
+            center_entry and card_entry
+            and center_entry.center_id == center_id
+            and center_entry.card_id == card_id
+            and center_entry.employee_id == employee_id
+            and center_entry.amount_syp == -amount_syp
+            and card_entry.card_id == card_id
+            and card_entry.amount_syp == amount_syp
+            and card_entry.reference == center_entry.receipt_number
+        ):
+            return {
+                "receipt_number": center_entry.receipt_number,
+                "center_balance_syp": center_entry.balance_after_syp,
+                "card_balance_syp": card_entry.balance_after_syp,
+                "center_transaction_id": center_entry.id,
+                "card_transaction_id": card_entry.id,
+                "replayed": True,
+            }
+        raise CenterWalletIdempotencyConflict("تعارض في رقم الإيصال أو مفتاح العملية")
+
+    db.refresh(center_entry)
+    db.refresh(card_entry)
+    return {
+        "receipt_number": receipt,
+        "center_balance_syp": center_entry.balance_after_syp,
+        "card_balance_syp": card_entry.balance_after_syp,
+        "center_transaction_id": center_entry.id,
+        "card_transaction_id": card_entry.id,
+        "replayed": False,
+    }
