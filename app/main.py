@@ -60,7 +60,7 @@ def create_app(
 
     session_factory = sessionmaker(autocommit=False, autoflush=False, bind=database_engine)
     if financial_operations_enabled is None:
-        financial_operations_enabled = os.getenv("BORJ_ENABLE_FINANCIAL_OPERATIONS", "true").lower() == "true"
+        financial_operations_enabled = os.getenv("BORJ_ENABLE_FINANCIAL_OPERATIONS", "false").lower() == "true"
 
     def require_financial_operations():
         if not financial_operations_enabled:
