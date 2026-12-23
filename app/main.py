@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from .database import Base, engine
-from .models import Bus, Card, Center, CenterEmployee, CenterSession, Driver, DriverExpense, DriverSession, DriverShift, FinancialEntry, Route, Topup, Trip, WalletAccount, CenterWalletTransaction
+from .models import Bus, Card, Center, CenterEmployee, CenterSession, Driver, DriverExpense, DriverSession, DriverShift, FinancialEntry, Route, Topup, Trip, WalletAccount, CenterWalletAccount, CenterWalletTransaction
 from .schemas import BusCreate, CardCreate, CardNumberAssign, CenterCreate, CenterEmployeeCreate, CenterLogin, DriverCreate, DriverExpenseCreate, DriverLogin, DriverShiftCreate, DriverShiftSelfCreate, FinancialEntryCreate, RouteCreate, TopupCreate, TripCreate
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -497,6 +497,32 @@ def create_app(
             "balance": card.balance,
             "center_id": center.id,
             "center_name": center.name,
+        }
+
+    @application.get("/api/center/wallet")
+    def center_wallet_status(
+        db: Session = Depends(get_db),
+        context=Depends(require_center),
+    ):
+        """Read-only center float status; it is separate from passenger card balances."""
+        _employee, center, _session = context
+        account = db.query(CenterWalletAccount).filter(
+            CenterWalletAccount.center_id == center.id,
+            CenterWalletAccount.currency == "SYP",
+        ).first()
+        if not account:
+            return {
+                "center_id": center.id,
+                "wallet_status": "NOT_INITIALIZED",
+                "balance_syp": None,
+                "currency": "SYP",
+                "message": "لم يتم إنشاء رصيد تشغيل لهذا المركز بعد",
+            }
+        return {
+            "center_id": center.id,
+            "wallet_status": account.status,
+            "balance_syp": account.balance_syp if account.status == "ACTIVE" else None,
+            "currency": account.currency,
         }
 
     @application.get("/api/center/receipts")
