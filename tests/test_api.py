@@ -410,6 +410,12 @@ def test_center_employee_device_bound_login_and_scope(client):
     assert center_client.get("/api/center/cards/BRJ-999999").status_code == 404
     assert center_client.get("/api/cards").status_code == 401
     assert client.get("/api/center/receipts").status_code == 401
+    # Center wallet and receipts are intentionally read-only until float funding,
+    # approval, ledger posting and reconciliation are implemented and audited.
+    assert center_client.post("/api/center/wallet").status_code == 405
+    assert center_client.post("/api/center/topup", json={
+        "amount_syp": 500, "idempotency_key": "must-not-be-accepted"
+    }).status_code == 404
     assert center_client.post("/api/center/logout").status_code == 200
     assert center_client.get("/api/center/me").status_code == 401
     center_client.close()
