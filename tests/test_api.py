@@ -518,3 +518,55 @@ def test_demo_mode_blocks_legacy_topups_and_fare_deductions():
         }).status_code == 403
         assert test_client.get("/api/cards").json()[0]["balance"] == 0
     test_engine.dispose()
+
+def test_transport_manager_is_read_only_and_finance_isolated():
+    manager_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    test_app = create_app(
+        manager_engine,
+        admin_username="test-admin",
+        admin_password="test-password-that-is-long-enough",
+        transport_manager_username="transport-viewer",
+        transport_manager_password="transport-manager-password-123",
+    )
+    with TestClient(test_app) as admin_client:
+        admin_client.auth = ("test-admin", "test-password-that-is-long-enough")
+        route = admin_client.post("/api/routes", json={
+            "name": "خط الاختبار", "origin": "الساحة", "destination": "المحطة", "fare": 300
+        }).json()
+        bus = admin_client.post("/api/buses", json={
+            "plate_number": "MANAGER-01", "route_id": route["id"]
+        }).json()
+        driver = admin_client.post("/api/drivers", json={
+            "full_name": "سائق تشغيل", "username": "manager-driver-01",
+            "password": "Secure-Manager-Driver-123"
+        }).json()
+        shift = admin_client.post("/api/driver-shifts", json={
+            "driver_id": driver["id"], "bus_id": bus["id"],
+            "route_id": route["id"], "location_consent": False
+        })
+        assert shift.status_code == 201
+
+        manager_client = TestClient(test_app)
+        manager_client.auth = ("transport-viewer", "transport-manager-password-123")
+        response = manager_client.get("/api/manager/operations")
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["routes"][0]["name"] == "خط الاختبار"
+        assert payload["buses"][0]["plate_number"] == "MANAGER-01"
+        assert payload["active_shifts"][0]["driver_name"] == "سائق تشغيل"
+        serialized = str(payload).lower()
+        for forbidden in ("balance", "topup", "revenue", "amount", "financial", "card"):
+            assert forbidden not in serialized
+
+        assert manager_client.get("/api/dashboard").status_code == 401
+        assert manager_client.get("/api/cards").status_code == 401
+        assert manager_client.get("/api/topups").status_code == 401
+        assert manager_client.post("/api/routes", json={
+            "name": "مسار ممنوع", "origin": "أ", "destination": "ب", "fare": 200
+        }).status_code == 401
+        manager_client.close()
+    manager_engine.dispose()
