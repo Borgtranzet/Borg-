@@ -44,11 +44,18 @@ def create_app(
     database_engine: Engine = engine,
     admin_username: str | None = None,
     admin_password: str | None = None,
+    financial_operations_enabled: bool | None = None,
 ) -> FastAPI:
     admin_username = admin_username or os.getenv("BORJ_ADMIN_USERNAME")
     admin_password = admin_password or os.getenv("BORJ_ADMIN_PASSWORD")
 
     session_factory = sessionmaker(autocommit=False, autoflush=False, bind=database_engine)
+    if financial_operations_enabled is None:
+        financial_operations_enabled = os.getenv("BORJ_ENABLE_FINANCIAL_OPERATIONS", "true").lower() == "true"
+
+    def require_financial_operations():
+        if not financial_operations_enabled:
+            raise HTTPException(status_code=403, detail="العمليات المالية معطلة في النسخة التجريبية؛ لا تستخدمها للشحن أو خصم الأجرة الحقيقي.")
     basic_auth = HTTPBasic()
 
     def require_admin(credentials: HTTPBasicCredentials = Depends(basic_auth)):
@@ -253,6 +260,7 @@ def create_app(
         db: Session = Depends(get_db),
         _admin: str = Depends(require_admin),
     ):
+        require_financial_operations()
         card = db.query(Card).filter(Card.id == card_id).first()
         if not card:
             raise HTTPException(status_code=404, detail="البطاقة غير موجودة")
@@ -287,6 +295,7 @@ def create_app(
         db: Session = Depends(get_db),
         _admin: str = Depends(require_admin),
     ):
+        require_financial_operations()
         card = db.query(Card).filter(Card.nfc_uid == payload.card_uid).first()
         if not card or not card.active:
             raise HTTPException(status_code=404, detail="بطاقة غير صالحة أو موقوفة")
