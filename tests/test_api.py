@@ -586,3 +586,58 @@ def test_transport_manager_is_read_only_and_finance_isolated():
         }).status_code == 401
         manager_client.close()
     manager_engine.dispose()
+
+
+def test_center_v2_topup_endpoint_is_guarded_when_financial_operations_disabled(client):
+    from app.models import Center, CenterEmployee, CenterSession, Card, CenterWalletAccount
+    import hashlib
+    import time
+
+    db_gen = client.app.dependency_overrides
+    get_db = next(
+        dependency for dependency in db_gen
+        if getattr(dependency, "__name__", "") == "get_db"
+    )
+    session_gen = db_gen[get_db]()
+    db = next(session_gen)
+    try:
+        center = Center(name="مركز اختبار API", code="CENTER-API-LOCK", active=1)
+        db.add(center)
+        db.commit()
+        db.refresh(center)
+        employee = CenterEmployee(
+            center_id=center.id, full_name="موظف API", username="api-center-lock",
+            password_hash="not-used", device_id="device-api-123", active=1,
+        )
+        card = Card(nfc_uid="UID-API-LOCK", card_number="API-CARD-LOCK",
+                    holder_name="اختبار", balance=450.0, active=1)
+        db.add_all([employee, card])
+        db.commit()
+        db.refresh(employee)
+        db.add(CenterWalletAccount(
+            center_id=center.id, balance_syp=5000, currency="SYP", status="ACTIVE"
+        ))
+        token = "test-center-api-token"
+        db.add(CenterSession(
+            employee_id=employee.id,
+            token_hash=hashlib.sha256(token.encode()).hexdigest(),
+            expires_at_epoch=int(time.time()) + 3600,
+        ))
+        db.commit()
+    finally:
+        db.close()
+        try:
+            next(session_gen)
+        except StopIteration:
+            pass
+
+    response = client.post(
+        "/api/center/v2/topups",
+        headers={"Authorization": "Bearer " + token},
+        json={
+            "card_number": "API-CARD-LOCK",
+            "amount_syp": 300,
+            "idempotency_key": "api-topup-disabled-01",
+        },
+    )
+    assert response.status_code == 403
