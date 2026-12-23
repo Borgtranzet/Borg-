@@ -473,3 +473,36 @@ def test_wallet_v2_isolated_integer_syp_and_idempotent():
     finally:
         db.close()
         wallet_engine.dispose()
+
+
+def test_demo_mode_blocks_legacy_topups_and_fare_deductions():
+    test_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    test_app = create_app(
+        test_engine,
+        admin_username="test-admin",
+        admin_password="test-password-that-is-long-enough",
+        financial_operations_enabled=False,
+    )
+    with TestClient(test_app) as test_client:
+        test_client.auth = ("test-admin", "test-password-that-is-long-enough")
+        route = test_client.post("/api/routes", json={
+            "name": "مسار تجريبي", "origin": "المركز", "destination": "المحطة", "fare": 300
+        }).json()
+        bus = test_client.post("/api/buses", json={
+            "plate_number": "DEMO-001", "route_id": route["id"]
+        }).json()
+        card = test_client.post("/api/cards", json={
+            "nfc_uid": "DEMO-CARD-001", "holder_name": "راكب تجريبي"
+        }).json()
+        assert test_client.post(
+            f"/api/cards/{card['id']}/topup", json={"amount": 100}
+        ).status_code == 403
+        assert test_client.post("/api/trips", json={
+            "card_uid": card["nfc_uid"], "bus_id": bus["id"]
+        }).status_code == 403
+        assert test_client.get("/api/cards").json()[0]["balance"] == 0
+    test_engine.dispose()
