@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from .database import Base, engine
-from .models import Bus, Card, Center, CenterEmployee, CenterSession, Driver, DriverExpense, DriverSession, DriverShift, FinancialEntry, Route, Topup, Trip, WalletAccount
+from .models import Bus, Card, Center, CenterEmployee, CenterSession, Driver, DriverExpense, DriverSession, DriverShift, FinancialEntry, Route, Topup, Trip, WalletAccount, CenterWalletTransaction
 from .schemas import BusCreate, CardCreate, CardNumberAssign, CenterCreate, CenterEmployeeCreate, CenterLogin, DriverCreate, DriverExpenseCreate, DriverLogin, DriverShiftCreate, DriverShiftSelfCreate, FinancialEntryCreate, RouteCreate, TopupCreate, TripCreate
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -497,6 +497,37 @@ def create_app(
             "balance": card.balance,
             "center_id": center.id,
             "center_name": center.name,
+        }
+
+    @application.get("/api/center/receipts")
+    def center_receipts(
+        limit: int = 50,
+        db: Session = Depends(get_db),
+        context=Depends(require_center),
+    ):
+        """Return only this center's own receipt history; no cross-center visibility."""
+        _employee, center, _session = context
+        safe_limit = max(1, min(limit, 100))
+        receipts = (
+            db.query(CenterWalletTransaction)
+            .filter(CenterWalletTransaction.center_id == center.id)
+            .order_by(CenterWalletTransaction.created_at.desc(), CenterWalletTransaction.id.desc())
+            .limit(safe_limit)
+            .all()
+        )
+        return {
+            "center_id": center.id,
+            "receipts": [
+                {
+                    "receipt_number": item.receipt_number,
+                    "kind": item.kind,
+                    "amount_syp": item.amount_syp,
+                    "balance_after_syp": item.balance_after_syp,
+                    "currency": item.currency,
+                    "created_at": item.created_at.isoformat(),
+                }
+                for item in receipts
+            ],
         }
 
     @application.get("/api/center/v2/cards/{card_number}")
