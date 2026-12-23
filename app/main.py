@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials, HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import Engine, func, inspect
+from sqlalchemy import Engine, func, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -178,6 +178,16 @@ def create_app(
     @application.get("/health")
     def health():
         return {"status": "ok", "service": "BORJ Transit"}
+
+    @application.get("/ready")
+    def readiness():
+        """Report ready only when the configured database accepts a simple query."""
+        try:
+            with database_engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="قاعدة البيانات غير متاحة") from exc
+        return {"status": "ready", "service": "BORJ Transit", "database": "ok"}
 
     @application.get("/api/routes")
     def list_routes(
