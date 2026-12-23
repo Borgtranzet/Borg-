@@ -507,5 +507,14 @@ def test_demo_mode_blocks_legacy_topups_and_fare_deductions():
         assert test_client.post("/api/trips", json={
             "card_uid": card["nfc_uid"], "bus_id": bus["id"]
         }).status_code == 403
+        assert test_client.post("/api/driver-expenses", json={
+            "shift_id": 999, "amount_minor": 100, "currency": "SYP",
+            "category": "وقود تجريبي"
+        }).status_code == 403
+        assert test_client.post("/api/financial-entries", json={
+            "event_id": "demo-financial-event-001", "shift_id": 999,
+            "entry_type": "TEST", "amount_minor": 100, "currency": "SYP",
+            "source": "DEMO"
+        }).status_code == 403
         assert test_client.get("/api/cards").json()[0]["balance"] == 0
     test_engine.dispose()
