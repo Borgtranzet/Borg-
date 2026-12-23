@@ -1,0 +1,34 @@
+# Separate paid production blueprint. Deploy manually from this file only after review.
+# Estimated baseline on Render Hobby: web 0.5c-512mb ($7/mo) + Postgres 0.1c-256mb ($6/mo).
+# Financial operations intentionally remain disabled.
+services:
+  - type: web
+    name: borj-transit-production
+    runtime: docker
+    plan: 0.5c-512mb
+    region: frankfurt
+    branch: borj-secure-development
+    healthCheckPath: /ready
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: borj-transit-production-db
+          property: connectionString
+      - key: BORJ_ADMIN_USERNAME
+        sync: false
+      - key: BORJ_ADMIN_PASSWORD
+        generateValue: true
+      - key: BORJ_ENABLE_FINANCIAL_OPERATIONS
+        value: "false"
+      - key: BORJ_TRANSPORT_MANAGER_USERNAME
+        sync: false
+      - key: BORJ_TRANSPORT_MANAGER_PASSWORD
+        sync: false
+
+databases:
+  - name: borj-transit-production-db
+    databaseName: borj_transit
+    user: borj_transit_app
+    plan: 0.1c-256mb
+    region: frankfurt
+    postgresMajorVersion: "18"
