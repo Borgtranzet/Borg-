@@ -17,6 +17,7 @@ def client():
         test_engine,
         admin_username="test-admin",
         admin_password="test-password-that-is-long-enough",
+        financial_operations_enabled=True,
     )
     with TestClient(test_app) as test_client:
         test_client.auth = ("test-admin", "test-password-that-is-long-enough")
@@ -588,56 +589,55 @@ def test_transport_manager_is_read_only_and_finance_isolated():
     manager_engine.dispose()
 
 
-def test_center_v2_topup_endpoint_is_guarded_when_financial_operations_disabled(client):
-    from app.models import Center, CenterEmployee, CenterSession, Card, CenterWalletAccount
-    import hashlib
-    import time
+def test_center_v2_topup_endpoint_is_guarded_when_financial_operations_disabled():
+    from fastapi.testclient import TestClient
+    from app.main import create_app
 
-    db_gen = client.app.dependency_overrides
-    get_db = next(
-        dependency for dependency in db_gen
-        if getattr(dependency, "__name__", "") == "get_db"
+    test_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
     )
-    session_gen = db_gen[get_db]()
-    db = next(session_gen)
-    try:
-        center = Center(name="مركز اختبار API", code="CENTER-API-LOCK", active=1)
-        db.add(center)
-        db.commit()
-        db.refresh(center)
-        employee = CenterEmployee(
-            center_id=center.id, full_name="موظف API", username="api-center-lock",
-            password_hash="not-used", device_id="device-api-123", active=1,
+    test_app = create_app(
+        test_engine,
+        admin_username="test-admin",
+        admin_password="test-password-that-is-long-enough",
+        financial_operations_enabled=False,
+    )
+    with TestClient(test_app) as admin_client:
+        admin_client.auth = ("test-admin", "test-password-that-is-long-enough")
+        center = admin_client.post("/api/centers", json={
+            "name": "مركز اختبار API", "code": "CENTER-API-LOCK"
+        }).json()
+        employee = admin_client.post(
+            f"/api/centers/{center['id']}/employees",
+            json={
+                "center_id": center["id"],
+                "full_name": "موظف API",
+                "username": "api-center-lock",
+                "password": "Secure-Center-Password-123",
+                "device_id": "device-api-123",
+            },
         )
-        card = Card(nfc_uid="UID-API-LOCK", card_number="API-CARD-LOCK",
-                    holder_name="اختبار", balance=450.0, active=1)
-        db.add_all([employee, card])
-        db.commit()
-        db.refresh(employee)
-        db.add(CenterWalletAccount(
-            center_id=center.id, balance_syp=5000, currency="SYP", status="ACTIVE"
-        ))
-        token = "test-center-api-token"
-        db.add(CenterSession(
-            employee_id=employee.id,
-            token_hash=hashlib.sha256(token.encode()).hexdigest(),
-            expires_at_epoch=int(time.time()) + 3600,
-        ))
-        db.commit()
-    finally:
-        db.close()
-        try:
-            next(session_gen)
-        except StopIteration:
-            pass
-
-    response = client.post(
-        "/api/center/v2/topups",
-        headers={"Authorization": "Bearer " + token},
-        json={
-            "card_number": "API-CARD-LOCK",
-            "amount_syp": 300,
-            "idempotency_key": "api-topup-disabled-01",
-        },
-    )
-    assert response.status_code == 403
+        assert employee.status_code == 201
+        login = admin_client.post("/api/center/login", json={
+            "username": "api-center-lock",
+            "password": "Secure-Center-Password-123",
+            "device_id": "device-api-123",
+        })
+        assert login.status_code == 200
+        center_client = TestClient(test_app)
+        center_client.headers.update({
+            "Authorization": "Bearer " + login.json()["access_token"]
+        })
+        response = center_client.post(
+            "/api/center/v2/topups",
+            json={
+                "card_number": "CARD-NOT-NEEDED-WHEN-GATED",
+                "amount_syp": 300,
+                "idempotency_key": "api-topup-disabled-01",
+            },
+        )
+        assert response.status_code == 403
+        center_client.close()
+    test_engine.dispose()
