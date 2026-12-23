@@ -13,3 +13,7 @@ services:
         generateValue: true
       - key: BORJ_ENABLE_FINANCIAL_OPERATIONS
         value: "false"
+      - key: BORJ_TRANSPORT_MANAGER_USERNAME
+        sync: false
+      - key: BORJ_TRANSPORT_MANAGER_PASSWORD
+        sync: false
