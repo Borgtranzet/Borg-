@@ -19,6 +19,6 @@ EXPOSE 10000
 USER app
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-  CMD python -c "import os, urllib.request; p=os.getenv('PORT','10000'); urllib.request.urlopen(f'http://127.0.0.1:{p}/health', timeout=2)"
+  CMD python -c "import os, urllib.request; p=os.getenv('PORT','10000'); urllib.request.urlopen(f'http://127.0.0.1:{p}/ready', timeout=2)"
 
 CMD ["sh", "-c", "exec python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-10000}"]
