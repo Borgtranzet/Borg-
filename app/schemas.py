@@ -100,3 +100,9 @@ class CenterLogin(BaseModel):
     username: Identifier
     password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
     device_id: Annotated[str, StringConstraints(min_length=6, max_length=128, strip_whitespace=True)]
+
+
+class CenterCardTopup(BaseModel):
+    card_number: Annotated[str, StringConstraints(min_length=1, max_length=64, strip_whitespace=True)]
+    amount_syp: int = Field(gt=0, le=10000000)
+    idempotency_key: Annotated[str, StringConstraints(min_length=8, max_length=128, strip_whitespace=True)]
