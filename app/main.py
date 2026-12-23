@@ -17,8 +17,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from .database import Base, engine
+from .center_wallet import CenterWalletError, CenterWalletInsufficientFunds, CenterWalletIdempotencyConflict, topup_passenger_wallet_from_center
 from .models import Bus, Card, Center, CenterEmployee, CenterSession, Driver, DriverExpense, DriverSession, DriverShift, FinancialEntry, Route, Topup, Trip, WalletAccount, CenterWalletAccount, CenterWalletTransaction
-from .schemas import BusCreate, CardCreate, CardNumberAssign, CenterCreate, CenterEmployeeCreate, CenterLogin, DriverCreate, DriverExpenseCreate, DriverLogin, DriverShiftCreate, DriverShiftSelfCreate, FinancialEntryCreate, RouteCreate, TopupCreate, TripCreate
+from .schemas import BusCreate, CardCreate, CardNumberAssign, CenterCreate, CenterEmployeeCreate, CenterLogin, DriverCreate, DriverExpenseCreate, DriverLogin, DriverShiftCreate, DriverShiftSelfCreate, FinancialEntryCreate, RouteCreate, TopupCreate, TripCreate, CenterCardTopup
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -523,6 +524,49 @@ def create_app(
             "wallet_status": account.status,
             "balance_syp": account.balance_syp if account.status == "ACTIVE" else None,
             "currency": account.currency,
+        }
+
+
+    @application.post("/api/center/v2/topups", status_code=201)
+    def center_topup_passenger_v2(
+        payload: CenterCardTopup,
+        db: Session = Depends(get_db),
+        context=Depends(require_center),
+    ):
+        """Guarded v2 top-up endpoint. Disabled until production finance gate is opened."""
+        require_financial_operations()
+        employee, center, _session = context
+        card = db.query(Card).filter(
+            Card.card_number == payload.card_number,
+            Card.active == 1,
+        ).first()
+        if not card:
+            raise HTTPException(status_code=404, detail="البطاقة غير موجودة أو موقوفة")
+        try:
+            result = topup_passenger_wallet_from_center(
+                db,
+                center_id=center.id,
+                card_id=card.id,
+                amount_syp=payload.amount_syp,
+                idempotency_key=payload.idempotency_key,
+                employee_id=employee.id,
+            )
+        except CenterWalletInsufficientFunds as exc:
+            raise HTTPException(status_code=409, detail="رصيد المركز غير كافٍ") from exc
+        except CenterWalletIdempotencyConflict as exc:
+            raise HTTPException(status_code=409, detail="تعارض في مفتاح العملية") from exc
+        except CenterWalletError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {
+            "status": "success",
+            "wallet_version": 2,
+            "receipt_number": result["receipt_number"],
+            "card_number": card.card_number,
+            "amount_syp": payload.amount_syp,
+            "card_balance_syp": result["card_balance_syp"],
+            "center_balance_syp": result["center_balance_syp"],
+            "currency": "SYP",
+            "replayed": result["replayed"],
         }
 
     @application.get("/api/center/receipts")
