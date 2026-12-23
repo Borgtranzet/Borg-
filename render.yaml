@@ -11,3 +11,5 @@ services:
         value: admin
       - key: BORJ_ADMIN_PASSWORD
         generateValue: true
+      - key: BORJ_ENABLE_FINANCIAL_OPERATIONS
+        value: "false"
