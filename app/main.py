@@ -18,8 +18,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .database import Base, engine
 from .center_wallet import CenterWalletError, CenterWalletInsufficientFunds, CenterWalletIdempotencyConflict, open_center_wallet_account, post_center_wallet_transaction, topup_passenger_wallet_from_center
-from .models import Bus, Card, Center, CenterEmployee, CenterSession, Driver, DriverExpense, DriverSession, DriverShift, FinancialEntry, Route, Topup, Trip, WalletAccount, CenterWalletAccount, CenterWalletTransaction
-from .schemas import BusCreate, CardCreate, CardNumberAssign, CenterCreate, CenterEmployeeCreate, CenterLogin, DriverCreate, DriverExpenseCreate, DriverLogin, DriverShiftCreate, DriverShiftSelfCreate, FinancialEntryCreate, RouteCreate, TopupCreate, TripCreate, CenterCardTopup, CenterWalletFunding
+from .models import Bus, Card, Center, CenterEmployee, CenterSession, Driver, DriverExpense, DriverSession, DriverShift, FinancialEntry, Route, Topup, Trip, WalletAccount, CenterWalletAccount, CenterWalletTransaction, CenterFundingRequest
+from .schemas import BusCreate, CardCreate, CardNumberAssign, CenterCreate, CenterEmployeeCreate, CenterLogin, DriverCreate, DriverExpenseCreate, DriverLogin, DriverShiftCreate, DriverShiftSelfCreate, FinancialEntryCreate, RouteCreate, TopupCreate, TripCreate, CenterCardTopup, CenterWalletFunding, CenterFundingRequestCreate
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -53,6 +53,12 @@ def create_app(
     admin_password = admin_password or os.getenv("BORJ_ADMIN_PASSWORD")
     transport_manager_username = transport_manager_username or os.getenv("BORJ_TRANSPORT_MANAGER_USERNAME")
     transport_manager_password = transport_manager_password or os.getenv("BORJ_TRANSPORT_MANAGER_PASSWORD")
+    funding_approver_username = os.getenv("BORJ_FUNDING_APPROVER_USERNAME")
+    funding_approver_password = os.getenv("BORJ_FUNDING_APPROVER_PASSWORD")
+    if bool(funding_approver_username) != bool(funding_approver_password):
+        raise RuntimeError("Set both BORJ_FUNDING_APPROVER_USERNAME and BORJ_FUNDING_APPROVER_PASSWORD.")
+    if funding_approver_password and len(funding_approver_password) < 16:
+        raise RuntimeError("BORJ_FUNDING_APPROVER_PASSWORD must be at least 16 characters.")
     if bool(transport_manager_username) != bool(transport_manager_password):
         raise RuntimeError("Set both BORJ_TRANSPORT_MANAGER_USERNAME and BORJ_TRANSPORT_MANAGER_PASSWORD.")
     if transport_manager_password and len(transport_manager_password) < 16:
@@ -76,6 +82,13 @@ def create_app(
                 detail="بيانات الدخول غير صحيحة",
                 headers={"WWW-Authenticate": "Basic"},
             )
+        return credentials.username
+
+    def require_funding_approver(credentials: HTTPBasicCredentials = Depends(basic_auth)):
+        username_matches = hmac.compare_digest(credentials.username, funding_approver_username or "")
+        password_matches = hmac.compare_digest(credentials.password, funding_approver_password or "")
+        if not (funding_approver_username and funding_approver_password and username_matches and password_matches):
+            raise HTTPException(status_code=401, detail="بيانات اعتماد مسؤول الموافقة غير صحيحة", headers={"WWW-Authenticate": "Basic"})
         return credentials.username
 
     def require_transport_manager(credentials: HTTPBasicCredentials = Depends(basic_auth)):
@@ -535,46 +548,85 @@ def create_app(
             ],
         }
 
-    @application.post("/api/centers/{center_id}/wallet/fund", status_code=201)
-    def admin_fund_center_wallet(
-        center_id: int,
-        payload: CenterWalletFunding,
-        db: Session = Depends(get_db),
-        _admin: str = Depends(require_admin),
+    @application.post("/api/centers/{center_id}/wallet/funding-requests", status_code=201)
+    def create_center_funding_request(
+        center_id: int, payload: CenterFundingRequestCreate,
+        db: Session = Depends(get_db), _admin: str = Depends(require_admin),
     ):
-        """Admin funds a center float; closed by the global finance safety gate by default."""
-        require_financial_operations()
-        center = db.query(Center).filter(
-            Center.id == center_id, Center.active == 1
-        ).first()
+        center = db.query(Center).filter(Center.id == center_id, Center.active == 1).first()
         if not center:
             raise HTTPException(status_code=404, detail="مركز الشحن غير موجود أو موقوف")
-        previous = db.query(CenterWalletTransaction).filter(
-            CenterWalletTransaction.idempotency_key == payload.idempotency_key
-        ).first()
+        previous = db.query(CenterFundingRequest).filter_by(idempotency_key=payload.idempotency_key).first()
+        if previous:
+            same = (previous.center_id == center_id and previous.amount_syp == payload.amount_syp
+                    and previous.reason == payload.reason and previous.external_reference == payload.external_reference
+                    and previous.created_by == _admin)
+            if not same:
+                raise HTTPException(status_code=409, detail="مفتاح الطلب مستخدم لبيانات مختلفة")
+            return {"request_id": previous.id, "status": previous.status, "replayed": True}
+        request_row = CenterFundingRequest(
+            center_id=center_id, amount_syp=payload.amount_syp,
+            idempotency_key=payload.idempotency_key, reason=payload.reason,
+            external_reference=payload.external_reference, status="PENDING", created_by=_admin,
+        )
+        db.add(request_row)
         try:
-            open_center_wallet_account(db, center_id)
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="تعذر إنشاء طلب التمويل؛ تحقق من مفتاح العملية")
+        db.refresh(request_row)
+        return {"request_id": request_row.id, "center_id": center_id, "amount_syp": request_row.amount_syp,
+                "currency": "SYP", "status": request_row.status, "created_by": request_row.created_by,
+                "external_reference": request_row.external_reference, "replayed": False}
+
+    @application.get("/api/admin/center-funding-requests")
+    def list_center_funding_requests(db: Session = Depends(get_db), _admin: str = Depends(require_admin)):
+        rows = db.query(CenterFundingRequest).order_by(CenterFundingRequest.created_at.desc()).limit(500).all()
+        return [{"request_id": r.id, "center_id": r.center_id, "amount_syp": r.amount_syp,
+                 "reason": r.reason, "external_reference": r.external_reference, "status": r.status,
+                 "created_by": r.created_by, "approved_by": r.approved_by, "receipt_number": r.receipt_number,
+                 "created_at": r.created_at.isoformat() if r.created_at else None,
+                 "approved_at": r.approved_at.isoformat() if r.approved_at else None} for r in rows]
+
+    @application.post("/api/admin/center-funding-requests/{request_id}/approve")
+    def approve_center_funding_request(
+        request_id: int, db: Session = Depends(get_db), _approver: str = Depends(require_funding_approver),
+    ):
+        require_financial_operations()
+        row = db.query(CenterFundingRequest).filter(CenterFundingRequest.id == request_id).with_for_update().first()
+        if not row:
+            raise HTTPException(status_code=404, detail="طلب التمويل غير موجود")
+        if row.created_by == _approver:
+            raise HTTPException(status_code=403, detail="لا يجوز لمنشئ الطلب اعتماد الطلب نفسه")
+        if row.status == "APPROVED":
+            return {"request_id": row.id, "status": row.status, "receipt_number": row.receipt_number, "replayed": True}
+        if row.status != "PENDING":
+            raise HTTPException(status_code=409, detail="حالة الطلب لا تسمح بالاعتماد")
+        center = db.query(Center).filter(Center.id == row.center_id, Center.active == 1).first()
+        if not center:
+            raise HTTPException(status_code=409, detail="مركز الشحن غير موجود أو موقوف")
+        try:
+            open_center_wallet_account(db, row.center_id)
             entry = post_center_wallet_transaction(
-                db,
-                center_id=center_id,
-                amount_syp=payload.amount_syp,
-                idempotency_key=payload.idempotency_key,
-                kind="ADMIN_FUNDING",
+                db, center_id=row.center_id, amount_syp=row.amount_syp,
+                idempotency_key="FUND-REQ-" + str(row.id), kind="ADMIN_FUNDING",
             )
-        except CenterWalletIdempotencyConflict as exc:
-            raise HTTPException(status_code=409, detail="مفتاح التمويل مستخدم لعملية مختلفة") from exc
         except CenterWalletError as exc:
-            raise HTTPException(status_code=409, detail="تعذر تمويل محفظة المركز") from exc
-        return {
-            "status": "success",
-            "center_id": center_id,
-            "center_name": center.name,
-            "receipt_number": entry.receipt_number,
-            "amount_syp": entry.amount_syp,
-            "balance_after_syp": entry.balance_after_syp,
-            "currency": "SYP",
-            "idempotent_replay": previous is not None,
-        }
+            raise HTTPException(status_code=409, detail="تعذر ترحيل تمويل المركز") from exc
+        row.status = "APPROVED"
+        row.approved_by = _approver
+        row.receipt_number = entry.receipt_number
+        row.approved_at = datetime.now(timezone.utc)
+        db.add(row)
+        db.commit()
+        return {"request_id": row.id, "center_id": row.center_id, "status": row.status,
+                "approved_by": row.approved_by, "receipt_number": row.receipt_number,
+                "amount_syp": row.amount_syp, "balance_after_syp": entry.balance_after_syp, "replayed": False}
+
+    @application.post("/api/centers/{center_id}/wallet/fund", status_code=410)
+    def disabled_direct_center_funding(_admin: str = Depends(require_admin)):
+        raise HTTPException(status_code=410, detail="التمويل المباشر متوقف؛ استخدم طلب التمويل وموافقة مسؤول مستقل")
 
     @application.post("/api/centers/{center_id}/employees", status_code=201)
     def create_center_employee(center_id: int, payload: CenterEmployeeCreate,
