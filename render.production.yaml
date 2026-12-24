@@ -24,6 +24,10 @@ services:
         sync: false
       - key: BORJ_TRANSPORT_MANAGER_PASSWORD
         sync: false
+      - key: BORJ_FUNDING_APPROVER_USERNAME
+        sync: false
+      - key: BORJ_FUNDING_APPROVER_PASSWORD
+        sync: false
 
 databases:
   - name: borj-transit-production-db
