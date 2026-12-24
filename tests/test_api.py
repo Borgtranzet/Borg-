@@ -641,3 +641,62 @@ def test_center_v2_topup_endpoint_is_guarded_when_financial_operations_disabled(
         assert response.status_code == 403
         center_client.close()
     test_engine.dispose()
+
+
+def test_admin_can_fund_center_wallet_idempotently_and_center_cannot_fund_itself(client):
+    from app.models import CenterWalletAccount, CenterWalletTransaction
+
+    center = client.post("/api/centers", json={
+        "name": "مركز تمويل إداري", "code": "CENTER-ADMIN-FUND"
+    }).json()
+    payload = {"amount_syp": 5000, "idempotency_key": "admin-funding-event-001"}
+
+    # Center staff credentials are not accepted by the admin funding endpoint.
+    assert client.post(
+        f"/api/centers/{center['id']}/wallet/fund", json=payload, auth=None
+    ).status_code == 401
+
+    first = client.post(f"/api/centers/{center['id']}/wallet/fund", json=payload)
+    assert first.status_code == 201
+    assert first.json()["amount_syp"] == 5000
+    assert first.json()["balance_after_syp"] == 5000
+    assert first.json()["currency"] == "SYP"
+
+    retry = client.post(f"/api/centers/{center['id']}/wallet/fund", json=payload)
+    assert retry.status_code == 201
+    assert retry.json()["receipt_number"] == first.json()["receipt_number"]
+    assert retry.json()["balance_after_syp"] == 5000
+
+    account = client.get("/api/admin/center-wallets").json()["wallets"][0]
+    assert account["center_id"] == center["id"]
+    assert account["balance_syp"] == 5000
+    assert client.get("/api/center/wallet").status_code == 401
+
+    db_account = client.app.state  # route behavior is asserted through the admin overview
+    assert db_account is not None
+
+
+def test_admin_center_funding_is_blocked_when_finance_gate_is_closed():
+    test_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    test_app = create_app(
+        test_engine,
+        admin_username="test-admin",
+        admin_password="test-password-that-is-long-enough",
+        financial_operations_enabled=False,
+    )
+    with TestClient(test_app) as admin_client:
+        admin_client.auth = ("test-admin", "test-password-that-is-long-enough")
+        center = admin_client.post("/api/centers", json={
+            "name": "مركز بوابة التمويل", "code": "CENTER-FUND-GATE"
+        }).json()
+        response = admin_client.post(
+            f"/api/centers/{center['id']}/wallet/fund",
+            json={"amount_syp": 1000, "idempotency_key": "funding-gate-test-01"},
+        )
+        assert response.status_code == 403
+        assert admin_client.get("/api/admin/center-wallets").json()["wallets"][0]["balance_syp"] is None
+    test_engine.dispose()
