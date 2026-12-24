@@ -1,8 +1,11 @@
 """BORJ center float wallet posting primitives.
 
-Internal service layer only: deliberately not exposed as an API route until
-admin funding approval, passenger-wallet posting, reconciliation and durable
-PostgreSQL deployment are in place. Uses integer whole new SYP units.
+The v2 passenger top-up API route exists but is blocked by the global
+BORJ_ENABLE_FINANCIAL_OPERATIONS feature gate (default: false). This module
+does not authorize center funding; real-money use remains prohibited until
+admin funding approval, reconciliation, durable PostgreSQL deployment,
+versioned migrations, and operational acceptance are complete.
+Uses integer whole new SYP units.
 """
 import secrets
 
