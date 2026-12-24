@@ -82,6 +82,7 @@ class Driver(Base):
     full_name = Column(String, nullable=False)
     username = Column(String, unique=True, nullable=False, index=True)
     password_hash = Column(String, nullable=False)
+    device_id = Column(String, nullable=True, unique=True, index=True)
     active = Column(Integer, nullable=False, default=1)
 
 
