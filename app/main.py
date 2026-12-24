@@ -859,7 +859,8 @@ def create_app(
         salt = secrets.token_bytes(16)
         digest = hashlib.scrypt(payload.password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1)
         driver = Driver(full_name=payload.full_name, username=payload.username,
-                        password_hash=salt.hex() + "$" + digest.hex(), active=1)
+                        password_hash=salt.hex() + "$" + digest.hex(),
+                        device_id=payload.device_id, active=1)
         db.add(driver)
         commit_or_conflict(db, "اسم المستخدم مستخدم بالفعل")
         db.refresh(driver)
@@ -873,7 +874,7 @@ def create_app(
             Driver.active == 1,
         ).first()
         valid = False
-        if driver:
+        if driver and driver.device_id and hmac.compare_digest(driver.device_id, payload.device_id):
             try:
                 salt_hex, digest_hex = driver.password_hash.split("$", 1)
                 calculated = hashlib.scrypt(
@@ -901,8 +902,26 @@ def create_app(
         }
 
     @application.get("/api/driver/me")
-    def driver_me(driver: Driver = Depends(require_driver)):
-        return {"id": driver.id, "full_name": driver.full_name, "username": driver.username}
+    def driver_me(driver: Driver = Depends(require_driver), db: Session = Depends(get_db)):
+        shift = db.query(DriverShift).filter(
+            DriverShift.driver_id == driver.id, DriverShift.status == "OPEN"
+        ).first()
+        current = None
+        if shift:
+            bus = db.query(Bus).filter(Bus.id == shift.bus_id).first()
+            route = db.query(Route).filter(Route.id == shift.route_id).first()
+            current = {
+                "shift_id": shift.id, "bus_id": shift.bus_id,
+                "plate_number": bus.plate_number if bus else None,
+                "route_id": shift.route_id, "route_name": route.name if route else None,
+                "started_at": shift.started_at.isoformat() if shift.started_at else None,
+                "location_tracking_enabled": bool(shift.location_consent_at),
+            }
+        return {
+            "id": driver.id, "full_name": driver.full_name,
+            "username": driver.username, "device_id": driver.device_id,
+            "status": "ACTIVE", "current_shift": current,
+        }
 
     @application.post("/api/driver/logout")
     def driver_logout(
