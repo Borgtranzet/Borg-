@@ -17,9 +17,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from .database import Base, engine
-from .center_wallet import CenterWalletError, CenterWalletInsufficientFunds, CenterWalletIdempotencyConflict, topup_passenger_wallet_from_center
+from .center_wallet import CenterWalletError, CenterWalletInsufficientFunds, CenterWalletIdempotencyConflict, open_center_wallet_account, post_center_wallet_transaction, topup_passenger_wallet_from_center
 from .models import Bus, Card, Center, CenterEmployee, CenterSession, Driver, DriverExpense, DriverSession, DriverShift, FinancialEntry, Route, Topup, Trip, WalletAccount, CenterWalletAccount, CenterWalletTransaction
-from .schemas import BusCreate, CardCreate, CardNumberAssign, CenterCreate, CenterEmployeeCreate, CenterLogin, DriverCreate, DriverExpenseCreate, DriverLogin, DriverShiftCreate, DriverShiftSelfCreate, FinancialEntryCreate, RouteCreate, TopupCreate, TripCreate, CenterCardTopup
+from .schemas import BusCreate, CardCreate, CardNumberAssign, CenterCreate, CenterEmployeeCreate, CenterLogin, DriverCreate, DriverExpenseCreate, DriverLogin, DriverShiftCreate, DriverShiftSelfCreate, FinancialEntryCreate, RouteCreate, TopupCreate, TripCreate, CenterCardTopup, CenterWalletFunding
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -416,6 +416,74 @@ def create_app(
         commit_or_conflict(db, "رمز المركز مستخدم بالفعل")
         db.refresh(center)
         return {"id": center.id, "name": center.name, "code": center.code, "active": True}
+
+    @application.get("/api/admin/center-wallets")
+    def admin_center_wallets(
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
+        """Admin-only overview of center float; never exposed to transport managers."""
+        centers = db.query(Center).order_by(Center.id).all()
+        accounts = {
+            account.center_id: account
+            for account in db.query(CenterWalletAccount).all()
+        }
+        return {
+            "currency": "SYP",
+            "wallets": [
+                {
+                    "center_id": center.id,
+                    "center_name": center.name,
+                    "center_code": center.code,
+                    "center_active": bool(center.active),
+                    "wallet_status": accounts[center.id].status if center.id in accounts else "NOT_INITIALIZED",
+                    "balance_syp": (
+                        accounts[center.id].balance_syp
+                        if center.id in accounts and accounts[center.id].status == "ACTIVE"
+                        else None
+                    ),
+                }
+                for center in centers
+            ],
+        }
+
+    @application.post("/api/centers/{center_id}/wallet/fund", status_code=201)
+    def admin_fund_center_wallet(
+        center_id: int,
+        payload: CenterWalletFunding,
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
+        """Admin funds a center float; closed by the global finance safety gate by default."""
+        require_financial_operations()
+        center = db.query(Center).filter(
+            Center.id == center_id, Center.active == 1
+        ).first()
+        if not center:
+            raise HTTPException(status_code=404, detail="مركز الشحن غير موجود أو موقوف")
+        try:
+            open_center_wallet_account(db, center_id)
+            entry = post_center_wallet_transaction(
+                db,
+                center_id=center_id,
+                amount_syp=payload.amount_syp,
+                idempotency_key=payload.idempotency_key,
+                kind="ADMIN_FUNDING",
+            )
+        except CenterWalletIdempotencyConflict as exc:
+            raise HTTPException(status_code=409, detail="مفتاح التمويل مستخدم لعملية مختلفة") from exc
+        except CenterWalletError as exc:
+            raise HTTPException(status_code=409, detail="تعذر تمويل محفظة المركز") from exc
+        return {
+            "status": "success",
+            "center_id": center_id,
+            "center_name": center.name,
+            "receipt_number": entry.receipt_number,
+            "amount_syp": entry.amount_syp,
+            "balance_after_syp": entry.balance_after_syp,
+            "currency": "SYP",
+            "idempotent_replay": entry.idempotency_key == payload.idempotency_key,
+        }
 
     @application.post("/api/centers/{center_id}/employees", status_code=201)
     def create_center_employee(center_id: int, payload: CenterEmployeeCreate,
