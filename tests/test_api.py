@@ -569,7 +569,7 @@ def test_transport_manager_is_read_only_and_finance_isolated():
         }).json()
         driver = admin_client.post("/api/drivers", json={
             "full_name": "سائق تشغيل", "username": "manager-driver-01",
-            "password": "Secure-Manager-Driver-123"
+            "password": "Secure-Manager-Driver-123", "device_id": "CARDLAN-MANAGER-001"
         }).json()
         shift = admin_client.post("/api/driver-shifts", json={
             "driver_id": driver["id"], "bus_id": bus["id"],
