@@ -682,6 +682,8 @@ def test_center_funding_requires_independent_approval_and_is_idempotent(client):
     assert approved.status_code == 200
     assert approved.json()["replayed"] is True
 
+    # Financial overview is restricted to the funding-request administrator.
+    client.auth = ("test-admin", "test-password-that-is-long-enough")
     account = client.get("/api/admin/center-wallets").json()["wallets"][0]
     assert account["center_id"] == center["id"]
     assert account["balance_syp"] == 5000
