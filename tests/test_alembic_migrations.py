@@ -22,3 +22,25 @@ def test_fresh_database_upgrades_to_baseline(tmp_path):
         assert "card_number" in card_columns
     finally:
         engine.dispose()
+
+
+
+def test_revision_template_renders_valid_python():
+    from pathlib import Path
+    import ast
+
+    from mako.template import Template
+
+    template_path = Path(__file__).resolve().parents[1] / "migrations" / "script.py.mako"
+    rendered = Template(filename=str(template_path)).render(
+        message="template test",
+        up_revision="test_revision",
+        down_revision=None,
+        create_date="2026-12-24 00:00:00",
+        imports="",
+        branch_labels=None,
+        depends_on=None,
+        upgrades="pass",
+        downgrades="pass",
+    )
+    ast.parse(rendered)
