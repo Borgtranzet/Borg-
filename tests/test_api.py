@@ -183,7 +183,7 @@ def test_driver_shift_and_expense_workflow(client):
     }).json()
     driver_response = client.post("/api/drivers", json={
         "full_name": "سائق تجريبي", "username": "driver-test-01",
-        "password": "Long-Test-Password-123"
+        "password": "Long-Test-Password-123", "device_id": "CARDLAN-TEST-001"
     })
     assert driver_response.status_code == 201
     driver = driver_response.json()
@@ -231,7 +231,7 @@ def test_financial_ledger_is_idempotent_and_bus_reported(client):
     }).json()
     driver = client.post("/api/drivers", json={
         "full_name": "سائق مالي", "username": "driver-fin-01",
-        "password": "Finance-Test-Password-123"
+        "password": "Finance-Test-Password-123", "device_id": "CARDLAN-FIN-001"
     }).json()
     shift = client.post("/api/driver-shifts", json={
         "driver_id": driver["id"], "bus_id": bus["id"], "route_id": route["id"]
@@ -271,18 +271,26 @@ def test_driver_login_session_and_self_service_shift(client):
     }).json()
     driver = client.post("/api/drivers", json={
         "full_name": "سائق دخول", "username": "driver-login-01",
-        "password": "Secure-Driver-Password-123"
+        "password": "Secure-Driver-Password-123", "device_id": "CARDLAN-SELF-001"
     }).json()
 
     bad_login = client.post("/api/driver/login", json={
-        "username": "driver-login-01", "password": "wrong-password"
+        "username": "driver-login-01", "password": "wrong-password",
+        "device_id": "CARDLAN-SELF-001"
     })
     assert bad_login.status_code == 401
 
     login = client.post("/api/driver/login", json={
-        "username": "driver-login-01", "password": "Secure-Driver-Password-123"
+        "username": "driver-login-01", "password": "Secure-Driver-Password-123",
+        "device_id": "CARDLAN-SELF-001"
     })
     assert login.status_code == 200
+    wrong_device = client.post("/api/driver/login", json={
+        "username": "driver-login-01", "password": "Secure-Driver-Password-123",
+        "device_id": "CARDLAN-OTHER-999"
+    })
+    assert wrong_device.status_code == 401
+
     token = login.json()["access_token"]
     driver_client = TestClient(client.app)
     driver_client.headers.update({"Authorization": f"Bearer {token}"})
@@ -322,11 +330,11 @@ def test_open_shift_uniqueness_per_driver_and_bus(client):
     }).json()
     driver1 = client.post("/api/drivers", json={
         "full_name": "سائق أول", "username": "shift-driver-01",
-        "password": "Secure-Shift-Password-01"
+        "password": "Secure-Shift-Password-01", "device_id": "CARDLAN-SHIFT-001"
     }).json()
     driver2 = client.post("/api/drivers", json={
         "full_name": "سائق ثان", "username": "shift-driver-02",
-        "password": "Secure-Shift-Password-02"
+        "password": "Secure-Shift-Password-02", "device_id": "CARDLAN-SHIFT-002"
     }).json()
 
     first = client.post("/api/driver-shifts", json={
