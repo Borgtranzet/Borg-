@@ -221,3 +221,24 @@ class CenterWalletTransaction(Base):
     balance_after_syp = Column(Integer, nullable=False)
     currency = Column(String(3), nullable=False, default="SYP")
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class CenterFundingRequest(Base):
+    """Two-person control record for center wallet funding."""
+    __tablename__ = "center_funding_requests"
+    __table_args__ = (
+        Index("uq_center_funding_request_idempotency", "idempotency_key", unique=True),
+        CheckConstraint("amount_syp > 0", name="ck_center_funding_request_positive"),
+    )
+    id = Column(Integer, primary_key=True, index=True)
+    center_id = Column(Integer, ForeignKey("centers.id"), nullable=False, index=True)
+    amount_syp = Column(Integer, nullable=False)
+    idempotency_key = Column(String(128), nullable=False)
+    reason = Column(String(500), nullable=False)
+    external_reference = Column(String(128), nullable=False)
+    status = Column(String(16), nullable=False, default="PENDING", index=True)
+    created_by = Column(String(128), nullable=False)
+    approved_by = Column(String(128), nullable=True)
+    receipt_number = Column(String(64), nullable=True, unique=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    approved_at = Column(DateTime(timezone=True), nullable=True)
