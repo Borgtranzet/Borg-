@@ -43,7 +43,7 @@ class DriverCreate(BaseModel):
     full_name: ShortText
     username: Identifier
     password: Annotated[str, StringConstraints(min_length=12, max_length=128)]
-    device_id: Annotated[str, StringConstraints(min_length=6, max_length=128, strip_whitespace=True)] | None = None
+    device_id: Annotated[str, StringConstraints(min_length=6, max_length=128, strip_whitespace=True)]
 
 
 class DriverShiftCreate(BaseModel):
@@ -76,7 +76,7 @@ class FinancialEntryCreate(BaseModel):
 class DriverLogin(BaseModel):
     username: Identifier
     password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
-    device_id: Annotated[str, StringConstraints(min_length=6, max_length=128, strip_whitespace=True)] | None = None
+    device_id: Annotated[str, StringConstraints(min_length=6, max_length=128, strip_whitespace=True)]
 
 
 class DriverShiftSelfCreate(BaseModel):
