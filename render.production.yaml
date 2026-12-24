@@ -9,6 +9,7 @@ services:
     region: frankfurt
     branch: borj-secure-development
     healthCheckPath: /ready
+    releaseCommand: alembic upgrade head
     envVars:
       - key: DATABASE_URL
         fromDatabase:
