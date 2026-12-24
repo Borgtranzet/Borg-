@@ -461,6 +461,9 @@ def create_app(
         ).first()
         if not center:
             raise HTTPException(status_code=404, detail="مركز الشحن غير موجود أو موقوف")
+        previous = db.query(CenterWalletTransaction).filter(
+            CenterWalletTransaction.idempotency_key == payload.idempotency_key
+        ).first()
         try:
             open_center_wallet_account(db, center_id)
             entry = post_center_wallet_transaction(
@@ -482,7 +485,7 @@ def create_app(
             "amount_syp": entry.amount_syp,
             "balance_after_syp": entry.balance_after_syp,
             "currency": "SYP",
-            "idempotent_replay": entry.idempotency_key == payload.idempotency_key,
+            "idempotent_replay": previous is not None,
         }
 
     @application.post("/api/centers/{center_id}/employees", status_code=201)
