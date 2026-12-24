@@ -106,3 +106,8 @@ class CenterCardTopup(BaseModel):
     card_number: Annotated[str, StringConstraints(min_length=1, max_length=64, strip_whitespace=True)]
     amount_syp: int = Field(gt=0, le=10000000)
     idempotency_key: Annotated[str, StringConstraints(min_length=8, max_length=128, strip_whitespace=True)]
+
+
+class CenterWalletFunding(BaseModel):
+    amount_syp: int = Field(gt=0, le=100000000)
+    idempotency_key: Annotated[str, StringConstraints(min_length=8, max_length=128, strip_whitespace=True)]
