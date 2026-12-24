@@ -4,7 +4,7 @@ import os
 import hashlib
 import secrets
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time as datetime_time, timedelta, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -475,11 +475,11 @@ def create_app(
             CenterWalletTransaction.center_id == center_id
         )
         if start_day:
-            start_dt = datetime.combine(start_day, time.min)
+            start_dt = datetime.combine(start_day, datetime_time.min)
             query = query.filter(CenterWalletTransaction.created_at >= start_dt)
             opening_query = opening_query.filter(CenterWalletTransaction.created_at < start_dt)
         if end_day:
-            end_exclusive = datetime.combine(end_day + timedelta(days=1), time.min)
+            end_exclusive = datetime.combine(end_day + timedelta(days=1), datetime_time.min)
             query = query.filter(CenterWalletTransaction.created_at < end_exclusive)
 
         # With no start date, this is an all-time statement: opening balance is zero.
