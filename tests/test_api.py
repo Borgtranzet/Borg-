@@ -18,6 +18,8 @@ def client():
         admin_username="test-admin",
         admin_password="test-password-that-is-long-enough",
         financial_operations_enabled=True,
+        funding_approver_username="test-approver",
+        funding_approver_password="test-approver-password-is-long",
     )
     with TestClient(test_app) as test_client:
         test_client.auth = ("test-admin", "test-password-that-is-long-enough")
@@ -643,40 +645,56 @@ def test_center_v2_topup_endpoint_is_guarded_when_financial_operations_disabled(
     test_engine.dispose()
 
 
-def test_admin_can_fund_center_wallet_idempotently_and_center_cannot_fund_itself(client):
-    from app.models import CenterWalletAccount, CenterWalletTransaction
-
+def test_center_funding_requires_independent_approval_and_is_idempotent(client):
     center = client.post("/api/centers", json={
         "name": "مركز تمويل إداري", "code": "CENTER-ADMIN-FUND"
     }).json()
-    payload = {"amount_syp": 5000, "idempotency_key": "admin-funding-event-001"}
-
-    # Center staff credentials are not accepted by the admin funding endpoint.
+    payload = {
+        "amount_syp": 5000,
+        "idempotency_key": "admin-funding-event-001",
+        "reason": "تمويل رصيد تشغيل مركز الشحن",
+        "external_reference": "BANK-SETTLEMENT-001",
+    }
+    # Legacy direct funding path is deliberately disabled.
     assert client.post(
-        f"/api/centers/{center['id']}/wallet/fund", json=payload, auth=None
+        f"/api/centers/{center['id']}/wallet/fund",
+        json={"amount_syp": 5000, "idempotency_key": "old-direct-funding-001"},
+    ).status_code == 410
+
+    created = client.post(
+        f"/api/centers/{center['id']}/wallet/funding-requests", json=payload
+    )
+    assert created.status_code == 201
+    request_id = created.json()["request_id"]
+    assert created.json()["status"] == "PENDING"
+
+    # Request creator cannot approve their own funding.
+    assert client.post(
+        f"/api/admin/center-funding-requests/{request_id}/approve"
     ).status_code == 401
-
-    first = client.post(f"/api/centers/{center['id']}/wallet/fund", json=payload)
-    assert first.status_code == 201
-    assert first.json()["amount_syp"] == 5000
-    assert first.json()["balance_after_syp"] == 5000
-    assert first.json()["currency"] == "SYP"
-
-    retry = client.post(f"/api/centers/{center['id']}/wallet/fund", json=payload)
-    assert retry.status_code == 201
-    assert retry.json()["receipt_number"] == first.json()["receipt_number"]
-    assert retry.json()["balance_after_syp"] == 5000
+    client.auth = ("test-approver", "test-approver-password-is-long")
+    assert client.post(
+        f"/api/admin/center-funding-requests/{request_id}/approve"
+    ).status_code == 200
+    approved = client.post(
+        f"/api/admin/center-funding-requests/{request_id}/approve"
+    )
+    assert approved.status_code == 200
+    assert approved.json()["replayed"] is True
 
     account = client.get("/api/admin/center-wallets").json()["wallets"][0]
     assert account["center_id"] == center["id"]
     assert account["balance_syp"] == 5000
-    assert client.get("/api/center/wallet").status_code == 401
+    statement = client.get(
+        f"/api/admin/center-wallets/{center['id']}/statement"
+    ).json()
+    assert statement["admin_funding_total_syp"] == 5000
+    assert statement["closing_balance_syp"] == 5000
+    assert statement["reconciled"] is True
 
-    db_account = client.app.state  # route behavior is asserted through the admin overview
-    assert db_account is not None
 
 
-def test_admin_center_funding_is_blocked_when_finance_gate_is_closed():
+def test_center_funding_approval_is_blocked_when_finance_gate_is_closed():
     test_engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -687,30 +705,47 @@ def test_admin_center_funding_is_blocked_when_finance_gate_is_closed():
         admin_username="test-admin",
         admin_password="test-password-that-is-long-enough",
         financial_operations_enabled=False,
+        funding_approver_username="test-approver",
+        funding_approver_password="test-approver-password-is-long",
     )
     with TestClient(test_app) as admin_client:
         admin_client.auth = ("test-admin", "test-password-that-is-long-enough")
         center = admin_client.post("/api/centers", json={
             "name": "مركز بوابة التمويل", "code": "CENTER-FUND-GATE"
         }).json()
+        created = admin_client.post(
+            f"/api/centers/{center['id']}/wallet/funding-requests",
+            json={"amount_syp": 1000, "idempotency_key": "funding-gate-test-01",
+                  "reason": "اختبار قفل التمويل", "external_reference": "TEST-REF-001"},
+        )
+        assert created.status_code == 201
+        admin_client.auth = ("test-approver", "test-approver-password-is-long")
         response = admin_client.post(
-            f"/api/centers/{center['id']}/wallet/fund",
-            json={"amount_syp": 1000, "idempotency_key": "funding-gate-test-01"},
+            f"/api/admin/center-funding-requests/{created.json()['request_id']}/approve"
         )
         assert response.status_code == 403
+        admin_client.auth = ("test-admin", "test-password-that-is-long-enough")
         assert admin_client.get("/api/admin/center-wallets").json()["wallets"][0]["balance_syp"] is None
     test_engine.dispose()
+
 
 
 def test_admin_center_wallet_statement_reconciles_funding_and_date_range(client):
     center = client.post("/api/centers", json={
         "name": "مركز كشف الحساب", "code": "CENTER-STATEMENT"
     }).json()
-    funded = client.post(
-        f"/api/centers/{center['id']}/wallet/fund",
-        json={"amount_syp": 7500, "idempotency_key": "statement-funding-0001"},
+    created = client.post(
+        f"/api/centers/{center['id']}/wallet/funding-requests",
+        json={"amount_syp": 7500, "idempotency_key": "statement-funding-0001",
+              "reason": "تمويل لاختبار كشف الحساب", "external_reference": "STATEMENT-REF-001"},
     )
-    assert funded.status_code == 201
+    assert created.status_code == 201
+    client.auth = ("test-approver", "test-approver-password-is-long")
+    funded = client.post(
+        f"/api/admin/center-funding-requests/{created.json()['request_id']}/approve"
+    )
+    assert funded.status_code == 200
+    client.auth = ("test-admin", "test-password-that-is-long-enough")
 
     statement = client.get(
         f"/api/admin/center-wallets/{center['id']}/statement"
