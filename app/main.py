@@ -482,7 +482,9 @@ def create_app(
             end_exclusive = datetime.combine(end_day + timedelta(days=1), time.min)
             query = query.filter(CenterWalletTransaction.created_at < end_exclusive)
 
-        opening_balance = int(opening_query.scalar() or 0)
+        # With no start date, this is an all-time statement: opening balance is zero.
+        # Otherwise include only ledger entries strictly before the selected period.
+        opening_balance = int(opening_query.scalar() or 0) if start_day else 0
         entries = query.order_by(
             CenterWalletTransaction.created_at.asc(),
             CenterWalletTransaction.id.asc(),
