@@ -35,4 +35,4 @@ databases:
     user: borj_transit_app
     plan: 0.1c-256mb
     region: frankfurt
-    postgresMajorVersion: "18"
+    postgresMajorVersion: "16"
