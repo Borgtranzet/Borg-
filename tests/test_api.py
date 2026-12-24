@@ -700,3 +700,43 @@ def test_admin_center_funding_is_blocked_when_finance_gate_is_closed():
         assert response.status_code == 403
         assert admin_client.get("/api/admin/center-wallets").json()["wallets"][0]["balance_syp"] is None
     test_engine.dispose()
+
+
+def test_admin_center_wallet_statement_reconciles_funding_and_date_range(client):
+    center = client.post("/api/centers", json={
+        "name": "مركز كشف الحساب", "code": "CENTER-STATEMENT"
+    }).json()
+    funded = client.post(
+        f"/api/centers/{center['id']}/wallet/fund",
+        json={"amount_syp": 7500, "idempotency_key": "statement-funding-0001"},
+    )
+    assert funded.status_code == 201
+
+    statement = client.get(
+        f"/api/admin/center-wallets/{center['id']}/statement"
+    )
+    assert statement.status_code == 200
+    data = statement.json()
+    assert data["currency"] == "SYP"
+    assert data["opening_balance_syp"] == 0
+    assert data["admin_funding_total_syp"] == 7500
+    assert data["passenger_topups_total_syp"] == 0
+    assert data["closing_balance_syp"] == 7500
+    assert data["current_wallet_balance_syp"] == 7500
+    assert data["reconciled"] is True
+    assert len(data["transactions"]) == 1
+    assert data["transactions"][0]["receipt_number"] == funded.json()["receipt_number"]
+
+    ranged = client.get(
+        f"/api/admin/center-wallets/{center['id']}/statement",
+        params={"start_date": "2000-01-01", "end_date": "2100-01-01"},
+    )
+    assert ranged.status_code == 200
+    assert ranged.json()["closing_balance_syp"] == 7500
+    assert ranged.json()["reconciled"] is True
+
+    invalid_range = client.get(
+        f"/api/admin/center-wallets/{center['id']}/statement",
+        params={"start_date": "2026-12-31", "end_date": "2026-01-01"},
+    )
+    assert invalid_range.status_code == 422
