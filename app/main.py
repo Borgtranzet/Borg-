@@ -48,13 +48,15 @@ def create_app(
     financial_operations_enabled: bool | None = None,
     transport_manager_username: str | None = None,
     transport_manager_password: str | None = None,
+    funding_approver_username: str | None = None,
+    funding_approver_password: str | None = None,
 ) -> FastAPI:
     admin_username = admin_username or os.getenv("BORJ_ADMIN_USERNAME")
     admin_password = admin_password or os.getenv("BORJ_ADMIN_PASSWORD")
     transport_manager_username = transport_manager_username or os.getenv("BORJ_TRANSPORT_MANAGER_USERNAME")
     transport_manager_password = transport_manager_password or os.getenv("BORJ_TRANSPORT_MANAGER_PASSWORD")
-    funding_approver_username = os.getenv("BORJ_FUNDING_APPROVER_USERNAME")
-    funding_approver_password = os.getenv("BORJ_FUNDING_APPROVER_PASSWORD")
+    funding_approver_username = funding_approver_username or os.getenv("BORJ_FUNDING_APPROVER_USERNAME")
+    funding_approver_password = funding_approver_password or os.getenv("BORJ_FUNDING_APPROVER_PASSWORD")
     if bool(funding_approver_username) != bool(funding_approver_password):
         raise RuntimeError("Set both BORJ_FUNDING_APPROVER_USERNAME and BORJ_FUNDING_APPROVER_PASSWORD.")
     if funding_approver_password and len(funding_approver_password) < 16:
