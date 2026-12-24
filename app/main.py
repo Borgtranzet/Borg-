@@ -4,7 +4,7 @@ import os
 import hashlib
 import secrets
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -444,6 +444,92 @@ def create_app(
                     ),
                 }
                 for center in centers
+            ],
+        }
+
+    @application.get("/api/admin/center-wallets/{center_id}/statement")
+    def admin_center_wallet_statement(
+        center_id: int,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
+        """Admin-only center wallet statement with opening balance and reconciliation."""
+        center = db.query(Center).filter(Center.id == center_id).first()
+        if not center:
+            raise HTTPException(status_code=404, detail="مركز الشحن غير موجود")
+
+        try:
+            start_day = date.fromisoformat(start_date) if start_date else None
+            end_day = date.fromisoformat(end_date) if end_date else None
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="صيغة التاريخ يجب أن تكون YYYY-MM-DD") from exc
+        if start_day and end_day and start_day > end_day:
+            raise HTTPException(status_code=422, detail="تاريخ البداية يجب ألا يتجاوز تاريخ النهاية")
+
+        query = db.query(CenterWalletTransaction).filter(
+            CenterWalletTransaction.center_id == center_id
+        )
+        opening_query = db.query(func.coalesce(func.sum(CenterWalletTransaction.amount_syp), 0)).filter(
+            CenterWalletTransaction.center_id == center_id
+        )
+        if start_day:
+            start_dt = datetime.combine(start_day, time.min)
+            query = query.filter(CenterWalletTransaction.created_at >= start_dt)
+            opening_query = opening_query.filter(CenterWalletTransaction.created_at < start_dt)
+        if end_day:
+            end_exclusive = datetime.combine(end_day + timedelta(days=1), time.min)
+            query = query.filter(CenterWalletTransaction.created_at < end_exclusive)
+
+        opening_balance = int(opening_query.scalar() or 0)
+        entries = query.order_by(
+            CenterWalletTransaction.created_at.asc(),
+            CenterWalletTransaction.id.asc(),
+        ).all()
+        funding_total = sum(
+            entry.amount_syp for entry in entries if entry.kind == "ADMIN_FUNDING"
+        )
+        topups_total = -sum(
+            entry.amount_syp for entry in entries if entry.kind == "PASSENGER_TOPUP"
+        )
+        other_net = sum(
+            entry.amount_syp for entry in entries
+            if entry.kind not in ("ADMIN_FUNDING", "PASSENGER_TOPUP")
+        )
+        period_net = sum(entry.amount_syp for entry in entries)
+        closing_balance = opening_balance + period_net
+        account = db.query(CenterWalletAccount).filter(
+            CenterWalletAccount.center_id == center_id,
+            CenterWalletAccount.currency == "SYP",
+        ).first()
+        current_balance = account.balance_syp if account and account.status == "ACTIVE" else None
+        return {
+            "center_id": center.id,
+            "center_name": center.name,
+            "currency": "SYP",
+            "start_date": start_day.isoformat() if start_day else None,
+            "end_date": end_day.isoformat() if end_day else None,
+            "opening_balance_syp": opening_balance,
+            "admin_funding_total_syp": funding_total,
+            "passenger_topups_total_syp": topups_total,
+            "other_net_total_syp": other_net,
+            "period_net_syp": period_net,
+            "closing_balance_syp": closing_balance,
+            "current_wallet_balance_syp": current_balance,
+            "reconciled": current_balance is not None and closing_balance == current_balance,
+            "transactions": [
+                {
+                    "id": entry.id,
+                    "receipt_number": entry.receipt_number,
+                    "kind": entry.kind,
+                    "amount_syp": entry.amount_syp,
+                    "balance_after_syp": entry.balance_after_syp,
+                    "employee_id": entry.employee_id,
+                    "card_id": entry.card_id,
+                    "created_at": entry.created_at.isoformat() if entry.created_at else None,
+                }
+                for entry in entries
             ],
         }
 
