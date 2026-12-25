@@ -898,3 +898,59 @@ def test_passenger_cannot_read_legacy_card_balance_or_admin_finance(client):
     assert passenger_client.get("/api/admin/center-wallets").status_code == 401
     assert passenger_client.get("/api/driver-finance/1").status_code == 401
     passenger_client.close()
+
+
+def test_driver_must_use_admin_assigned_bus_and_route(client):
+    route1 = client.post("/api/routes", json={
+        "name": "خط مخصص", "origin": "المحطة", "destination": "الجامعة", "fare": 30
+    }).json()
+    route2 = client.post("/api/routes", json={
+        "name": "خط آخر", "origin": "المحطة", "destination": "السوق", "fare": 30
+    }).json()
+    bus1 = client.post("/api/buses", json={
+        "plate_number": "ASSIGNED-BUS-001", "route_id": route1["id"]
+    }).json()
+    bus2 = client.post("/api/buses", json={
+        "plate_number": "ASSIGNED-BUS-002", "route_id": route2["id"]
+    }).json()
+    driver = client.post("/api/drivers", json={
+        "full_name": "سائق مخصص", "username": "assigned-driver",
+        "password": "Assigned-Driver-Secure-123", "device_id": "CARDLAN-ASSIGN-001"
+    }).json()
+    login = client.post("/api/driver/login", json={
+        "username": "assigned-driver", "password": "Assigned-Driver-Secure-123",
+        "device_id": "CARDLAN-ASSIGN-001"
+    }).json()
+    driver_client = TestClient(client.app)
+    driver_client.headers.update({"Authorization": "Bearer " + login["access_token"]})
+
+    assert driver_client.get("/api/driver/options").json()["assigned"] is False
+    denied = driver_client.post("/api/driver/shifts", json={
+        "bus_id": bus1["id"], "route_id": route1["id"]
+    })
+    assert denied.status_code == 403
+
+    assigned = client.put(f"/api/drivers/{driver['id']}/assignment", json={
+        "bus_id": bus1["id"]
+    })
+    assert assigned.status_code == 200
+    options = driver_client.get("/api/driver/options").json()
+    assert options["assigned"] is True
+    assert [x["id"] for x in options["buses"]] == [bus1["id"]]
+    assert [x["id"] for x in options["routes"]] == [route1["id"]]
+
+    wrong_bus = driver_client.post("/api/driver/shifts", json={
+        "bus_id": bus2["id"], "route_id": route2["id"]
+    })
+    assert wrong_bus.status_code == 403
+    wrong_route = driver_client.post("/api/driver/shifts", json={
+        "bus_id": bus1["id"], "route_id": route2["id"]
+    })
+    assert wrong_route.status_code == 409
+    started = driver_client.post("/api/driver/shifts", json={
+        "bus_id": bus1["id"], "route_id": route1["id"]
+    })
+    assert started.status_code == 201
+    removal = client.delete(f"/api/drivers/{driver['id']}/assignment")
+    assert removal.status_code == 409
+    driver_client.close()
