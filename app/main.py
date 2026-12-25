@@ -1111,6 +1111,18 @@ def create_app(
             "driver": {"id": driver.id, "full_name": driver.full_name, "username": driver.username},
         }
 
+    @application.get("/api/driver/options")
+    def driver_options(driver: Driver = Depends(require_driver),
+                       db: Session = Depends(get_db)):
+        routes = db.query(Route).order_by(Route.id).all()
+        buses = db.query(Bus).filter(Bus.active == 1).order_by(Bus.id).all()
+        return {
+            "routes": [{"id": r.id, "name": r.name, "origin": r.origin,
+                        "destination": r.destination} for r in routes],
+            "buses": [{"id": b.id, "plate_number": b.plate_number,
+                       "route_id": b.route_id} for b in buses],
+        }
+
     @application.get("/api/driver/me")
     def driver_me(driver: Driver = Depends(require_driver), db: Session = Depends(get_db)):
         shift = db.query(DriverShift).filter(
