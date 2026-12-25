@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BORJ | مركز الشحن</title><link rel="stylesheet" href="/static/styles.css"></head>
+<body><main class="shell"><header><div><p class="eyebrow">BORJ Transit</p><h1>مركز الشحن</h1></div><a href="/">الإدارة</a></header>
+<section class="panel"><h2>دخول موظف المركز</h2><form id="login"><label>اسم المستخدم<input name="username" required></label><label>كلمة المرور<input name="password" type="password" required></label><label>معرّف الجهاز<input name="device_id" required minlength="6"></label><button>دخول</button></form></section>
+<p id="notice" class="notice" role="status" aria-live="polite"></p><section id="workspace" hidden><div class="panel"><h2>رصيد المركز</h2><pre id="wallet"></pre></div>
+<form class="panel" id="topup"><h2>شحن بطاقة راكب من رصيد المركز (Wallet v2)</h2><label>رقم البطاقة المطبوع<input name="card_number" required></label><label>المبلغ بالليرة السورية الجديدة<input name="amount_syp" type="number" min="1" step="1" required></label><button>تنفيذ الشحن</button><small>هذه العملية لا تخصم من BORJ PAY القديم. قد تبقى معطلة حتى اعتماد بيئة الإنتاج.</small></form>
+<div class="panel"><h2>آخر الإيصالات</h2><pre id="receipts"></pre><button id="refresh">تحديث</button><button id="logout">خروج</button></div></section></main><script src="/static/center.js"></script></body></html>
