@@ -38,7 +38,8 @@ function bindForm(id, buildPayload, successMessage) {
     const button = form.querySelector("button");
     button.disabled = true;
     try {
-      await request(buildPayload.path, "POST", buildPayload.data(formValues(form)));
+      const built = buildPayload.data(formValues(form));
+      await request(built.path || buildPayload.path, "POST", built.data || built);
       showNotice(successMessage);
       window.location.reload();
     } catch (error) {
@@ -51,10 +52,11 @@ function bindForm(id, buildPayload, successMessage) {
 
 async function initialize() {
   try {
-    const [routes, buses, cards] = await Promise.all([
+    const [routes, buses, cards, centers] = await Promise.all([
       readRecords("/api/routes"),
       readRecords("/api/buses"),
       readRecords("/api/cards"),
+      readRecords("/api/centers"),
     ]);
     const routeSelect = document.querySelector('#bus-form select[name="route_id"]');
     routeSelect.replaceChildren(new Option("اختر مسارًا", ""));
@@ -63,6 +65,12 @@ async function initialize() {
     const busSelect = document.querySelector('#trip-form select[name="bus_id"]');
     busSelect.replaceChildren(new Option("اختر حافلة", ""));
     buses.forEach((bus) => busSelect.add(new Option(bus.plate_number, bus.id)));
+
+    const centerSelect = document.querySelector('#center-employee-form select[name="center_id"]');
+    centerSelect.replaceChildren(new Option("اختر مركزاً", ""));
+    centers.filter((center) => center.active).forEach((center) =>
+      centerSelect.add(new Option(`${center.name} - ${center.code}`, center.id))
+    );
 
     const cardSelect = document.querySelector('#topup-form select[name="card_id"]');
     cardSelect.replaceChildren(new Option("اختر بطاقة", ""));
@@ -92,6 +100,15 @@ bindForm("#center-form", {
   path: "/api/centers",
   data: (values) => values,
 }, "تم إنشاء مركز الشحن.");
+
+bindForm("#center-employee-form", {
+  path: null,
+  data: (values) => {
+    const centerId = Number(values.center_id);
+    delete values.center_id;
+    return { path: `/api/centers/${centerId}/employees`, data: values };
+  },
+}, "تم إنشاء حساب موظف المركز.");
 
 bindForm("#route-form", {
   path: "/api/routes",
