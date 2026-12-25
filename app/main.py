@@ -1190,8 +1190,6 @@ def create_app(
             raise HTTPException(status_code=404, detail="الحافلة أو الخط غير موجود أو موقوف")
         if bus.route_id != route.id:
             raise HTTPException(status_code=409, detail="الخط المحدد لا يطابق خط الحافلة")
-        if bus.route_id != route.id:
-            raise HTTPException(status_code=409, detail="الخط المحدد لا يطابق خط الحافلة")
         open_shift = db.query(DriverShift).filter(
             DriverShift.status == "OPEN",
             ((DriverShift.bus_id == bus.id) | (DriverShift.driver_id == driver.id)),
