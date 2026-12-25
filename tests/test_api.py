@@ -848,3 +848,53 @@ def test_passenger_account_is_card_bound_and_reads_only_wallet_v2(client):
     assert passenger_client.post("/api/passenger/logout").status_code == 200
     assert passenger_client.get("/api/passenger/me").status_code == 401
     passenger_client.close()
+
+
+def test_admin_can_disable_driver_and_revoke_driver_sessions(client):
+    route = client.post("/api/routes", json={
+        "name": "خط إيقاف سائق", "origin": "أ", "destination": "ب", "fare": 30
+    }).json()
+    bus = client.post("/api/buses", json={
+        "plate_number": "DRIVER-DISABLE-01", "route_id": route["id"]
+    }).json()
+    driver = client.post("/api/drivers", json={
+        "full_name": "سائق إيقاف", "username": "driver-disable-01",
+        "password": "Driver-Disable-Secure-123", "device_id": "CARDLAN-DISABLE-001"
+    }).json()
+    login = client.post("/api/driver/login", json={
+        "username": "driver-disable-01", "password": "Driver-Disable-Secure-123",
+        "device_id": "CARDLAN-DISABLE-001"
+    })
+    assert login.status_code == 200
+    driver_client = TestClient(client.app)
+    driver_client.headers.update({"Authorization": "Bearer " + login.json()["access_token"]})
+    assert driver_client.get("/api/driver/me").status_code == 200
+    disabled = client.patch(f"/api/drivers/{driver['id']}/status?active=false")
+    assert disabled.status_code == 200
+    assert driver_client.get("/api/driver/me").status_code == 401
+    assert client.get("/api/drivers").json()[0]["device_id"] == "CARDLAN-DISABLE-001"
+    driver_client.close()
+
+
+def test_passenger_cannot_read_legacy_card_balance_or_admin_finance(client):
+    card = client.post("/api/cards", json={
+        "nfc_uid": "PASSENGER-ISOLATION-UID",
+        "card_number": "BORJ-ISOLATION-001",
+        "holder_name": "راكب عزل",
+    }).json()
+    client.post("/api/passengers", json={
+        "card_number": "BORJ-ISOLATION-001", "username": "passenger-isolation",
+        "password": "Passenger-Isolation-123",
+    })
+    login = client.post("/api/passenger/login", json={
+        "username": "passenger-isolation", "password": "Passenger-Isolation-123"
+    }).json()
+    passenger_client = TestClient(client.app)
+    passenger_client.headers.update({"Authorization": "Bearer " + login["access_token"]})
+    profile = passenger_client.get("/api/passenger/me")
+    assert profile.status_code == 200
+    assert "balance" not in profile.json()["card"]
+    assert "balance_syp" in profile.json()["wallet"]
+    assert passenger_client.get("/api/admin/center-wallets").status_code == 401
+    assert passenger_client.get("/api/driver-finance/1").status_code == 401
+    passenger_client.close()
