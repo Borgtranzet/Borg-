@@ -78,6 +78,21 @@ async function initialize() {
   }
 }
 
+bindForm("#driver-form", {
+  path: "/api/drivers",
+  data: (values) => values,
+}, "تم إنشاء حساب السائق. احفظ بيانات الدخول ومعرّف الجهاز لدى الإدارة بشكل آمن.");
+
+bindForm("#passenger-form", {
+  path: "/api/passengers",
+  data: (values) => values,
+}, "تم إنشاء حساب الراكب وربطه بالبطاقة.");
+
+bindForm("#center-form", {
+  path: "/api/centers",
+  data: (values) => values,
+}, "تم إنشاء مركز الشحن.");
+
 bindForm("#route-form", {
   path: "/api/routes",
   data: (values) => ({ ...values, fare: Number(values.fare) }),
