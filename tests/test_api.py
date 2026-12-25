@@ -785,3 +785,66 @@ def test_admin_center_wallet_statement_reconciles_funding_and_date_range(client)
         params={"start_date": "2026-12-31", "end_date": "2026-01-01"},
     )
     assert invalid_range.status_code == 422
+
+
+def test_passenger_account_is_card_bound_and_reads_only_wallet_v2(client):
+    card = client.post("/api/cards", json={
+        "nfc_uid": "PASSENGER-NFC-001",
+        "card_number": "BORJ-000001",
+        "holder_name": "راكب تجريبي",
+    })
+    assert card.status_code == 201
+    card_id = card.json()["id"]
+
+    created = client.post("/api/passengers", json={
+        "card_number": "BORJ-000001",
+        "username": "passenger-one",
+        "password": "Passenger-Secure-Password-123",
+    })
+    assert created.status_code == 201
+    assert created.json()["card_number"] == "BORJ-000001"
+
+    duplicate_card = client.post("/api/passengers", json={
+        "card_number": "BORJ-000001",
+        "username": "passenger-two",
+        "password": "Passenger-Secure-Password-456",
+    })
+    assert duplicate_card.status_code == 409
+
+    login = client.post("/api/passenger/login", json={
+        "username": "passenger-one",
+        "password": "Passenger-Secure-Password-123",
+    })
+    assert login.status_code == 200
+    passenger_client = TestClient(client.app)
+    passenger_client.headers.update({
+        "Authorization": "Bearer " + login.json()["access_token"]
+    })
+
+    profile = passenger_client.get("/api/passenger/me")
+    assert profile.status_code == 200
+    data = profile.json()
+    assert data["card"]["card_number"] == "BORJ-000001"
+    assert data["wallet"]["version"] == 2
+    assert data["wallet"]["status"] == "NOT_INITIALIZED"
+    serialized = str(data).lower()
+    assert "balance" in serialized
+    assert "legacy" not in serialized
+    assert "old_balance" not in serialized
+
+    assert passenger_client.get("/api/passenger/transactions").status_code == 200
+    assert passenger_client.get("/api/dashboard").status_code == 401
+    assert passenger_client.get("/api/cards").status_code == 401
+    assert passenger_client.post("/api/passengers", json={
+        "card_number": "BORJ-000001",
+        "username": "passenger-three",
+        "password": "Passenger-Secure-Password-789",
+    }).status_code == 401
+
+    registry = client.get("/api/passengers")
+    assert registry.status_code == 200
+    assert registry.json()[0]["id"] == created.json()["id"]
+
+    assert passenger_client.post("/api/passenger/logout").status_code == 200
+    assert passenger_client.get("/api/passenger/me").status_code == 401
+    passenger_client.close()
