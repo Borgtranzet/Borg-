@@ -121,6 +121,26 @@
         <a href="/static/center.html">بوابة مركز الشحن</a>
         <a href="/docs">توثيق واجهات API</a>
       </article>
+      <article class="panel"><h2>حسابات السائقين</h2>
+        {% if drivers %}<table><thead><tr><th>رقم</th><th>السائق</th><th>اسم المستخدم</th><th>الجهاز</th><th>الحالة</th></tr></thead><tbody>
+        {% for item in drivers %}<tr><td>{{ item.id }}</td><td>{{ item.full_name }}</td><td>{{ item.username }}</td><td>{{ item.device_id }}</td><td>{{ "فعال" if item.active else "موقوف" }}</td></tr>{% endfor %}
+        </tbody></table>{% else %}<p class="empty">لا توجد حسابات سائقين.</p>{% endif %}
+      </article>
+      <article class="panel"><h2>تخصيص الحافلات للسائقين</h2>
+        {% if driver_assignments %}<table><thead><tr><th>السائق</th><th>الحافلة</th><th>رقم الحافلة</th></tr></thead><tbody>
+        {% for assignment, bus in driver_assignments %}<tr><td>{{ assignment.driver_id }}</td><td>{{ bus.plate_number }}</td><td>{{ bus.id }}</td></tr>{% endfor %}
+        </tbody></table>{% else %}<p class="empty">لم يتم تخصيص حافلات بعد.</p>{% endif %}
+      </article>
+      <article class="panel"><h2>حسابات الركاب</h2>
+        {% if passengers %}<table><thead><tr><th>الراكب</th><th>اسم المستخدم</th><th>رقم البطاقة</th><th>الحالة</th></tr></thead><tbody>
+        {% for passenger, card in passengers %}<tr><td>{{ card.holder_name or "—" }}</td><td>{{ passenger.username }}</td><td>{{ card.card_number }}</td><td>{{ "فعال" if passenger.active and card.active else "موقوف" }}</td></tr>{% endfor %}
+        </tbody></table>{% else %}<p class="empty">لا توجد حسابات ركاب.</p>{% endif %}
+      </article>
+      <article class="panel"><h2>مراكز الشحن وموظفوها</h2>
+        {% if centers %}<table><thead><tr><th>المركز</th><th>الرمز</th><th>الحالة</th><th>الموظفون</th></tr></thead><tbody>
+        {% for center in centers %}<tr><td>{{ center.name }}</td><td>{{ center.code }}</td><td>{{ "فعال" if center.active else "موقوف" }}</td><td>{% for employee, employee_center in center_employees if employee_center.id == center.id %}{{ employee.full_name }} ({{ employee.username }}){% if not employee.active %} — موقوف{% endif %}<br>{% else %}لا يوجد{% endfor %}</td></tr>{% endfor %}
+        </tbody></table>{% else %}<p class="empty">لا توجد مراكز شحن.</p>{% endif %}
+      </article>
       <article class="panel links"><h2>أدوات النظام</h2><a href="/docs">توثيق واجهات API</a><a href="/api/dashboard">إحصاءات JSON</a><a href="/health">فحص حالة الخادم</a></article>
     </section>
   </main>
