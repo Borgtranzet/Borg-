@@ -99,6 +99,12 @@
         {% for item in trips %}<tr><td>{{ item.id }}</td><td>{{ item.card_id }}</td><td>{{ "%.0f"|format(item.fare) }} ل.س</td></tr>{% endfor %}
         </tbody></table>{% else %}<p class="empty">لا توجد رحلات مسجلة.</p>{% endif %}
       </article>
+      <article class="panel links"><h2>بوابات النظام</h2>
+        <a href="/static/driver.html">بوابة السائق</a>
+        <a href="/static/passenger.html">بوابة الراكب</a>
+        <a href="/static/center.html">بوابة مركز الشحن</a>
+        <a href="/docs">توثيق واجهات API</a>
+      </article>
       <article class="panel links"><h2>أدوات النظام</h2><a href="/docs">توثيق واجهات API</a><a href="/api/dashboard">إحصاءات JSON</a><a href="/health">فحص حالة الخادم</a></article>
     </section>
   </main>
