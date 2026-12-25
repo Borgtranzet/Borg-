@@ -852,7 +852,7 @@ def test_passenger_account_is_card_bound_and_reads_only_wallet_v2(client):
 
 def test_admin_can_disable_driver_and_revoke_driver_sessions(client):
     route = client.post("/api/routes", json={
-        "name": "خط إيقاف سائق", "origin": "أ", "destination": "ب", "fare": 30
+        "name": "خط إيقاف سائق", "origin": "المدينة", "destination": "الجامعة", "fare": 30
     }).json()
     bus = client.post("/api/buses", json={
         "plate_number": "DRIVER-DISABLE-01", "route_id": route["id"]
