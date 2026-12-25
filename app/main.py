@@ -1006,11 +1006,30 @@ def create_app(
         }
 
     @application.post("/api/passenger/logout")
-    def passenger_logout(context=Depends(require_passenger)):
+    def passenger_logout(
+        db: Session = Depends(get_db),
+        context=Depends(require_passenger),
+    ):
         _passenger, _card, session = context
         session.revoked_at_epoch = int(time.time())
-        # The session is committed through the request-scoped database dependency.
+        db.commit()
         return {"status": "logged_out"}
+
+    @application.get("/api/passengers")
+    def list_passengers(
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
+        rows = db.query(PassengerAccount, Card).join(
+            Card, PassengerAccount.card_id == Card.id
+        ).order_by(PassengerAccount.id).all()
+        return [{
+            "id": passenger.id,
+            "username": passenger.username,
+            "card_number": card.card_number,
+            "holder_name": card.holder_name,
+            "active": bool(passenger.active and card.active),
+        } for passenger, card in rows]
 
     @application.post("/api/drivers", status_code=201)
     def create_driver(payload: DriverCreate, db: Session = Depends(get_db),
