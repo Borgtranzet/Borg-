@@ -18,8 +18,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .database import Base, engine
 from .center_wallet import CenterWalletError, CenterWalletInsufficientFunds, CenterWalletIdempotencyConflict, open_center_wallet_account, post_center_wallet_transaction, topup_passenger_wallet_from_center
-from .models import Bus, Card, Center, CenterEmployee, CenterSession, Driver, DriverExpense, DriverSession, DriverShift, FinancialEntry, Route, Topup, Trip, WalletAccount, CenterWalletAccount, CenterWalletTransaction, CenterFundingRequest, PassengerAccount, PassengerSession, WalletTransaction
-from .schemas import BusCreate, CardCreate, CardNumberAssign, CenterCreate, CenterEmployeeCreate, CenterLogin, DriverCreate, DriverExpenseCreate, DriverLogin, DriverShiftCreate, DriverShiftSelfCreate, FinancialEntryCreate, RouteCreate, TopupCreate, TripCreate, CenterCardTopup, CenterWalletFunding, CenterFundingRequestCreate, PassengerCreate, PassengerLogin
+from .models import Bus, Card, Center, CenterEmployee, CenterSession, Driver, DriverExpense, DriverSession, DriverShift, FinancialEntry, Route, Topup, Trip, WalletAccount, CenterWalletAccount, CenterWalletTransaction, CenterFundingRequest, PassengerAccount, PassengerSession, WalletTransaction, DriverAssignment
+from .schemas import BusCreate, CardCreate, CardNumberAssign, CenterCreate, CenterEmployeeCreate, CenterLogin, DriverCreate, DriverExpenseCreate, DriverLogin, DriverShiftCreate, DriverShiftSelfCreate, FinancialEntryCreate, RouteCreate, TopupCreate, TripCreate, CenterCardTopup, CenterWalletFunding, CenterFundingRequestCreate, PassengerCreate, PassengerLogin, DriverAssignmentUpdate
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -1114,13 +1114,25 @@ def create_app(
     @application.get("/api/driver/options")
     def driver_options(driver: Driver = Depends(require_driver),
                        db: Session = Depends(get_db)):
-        routes = db.query(Route).order_by(Route.id).all()
-        buses = db.query(Bus).filter(Bus.active == 1).order_by(Bus.id).all()
+        assignment = db.query(DriverAssignment).filter(
+            DriverAssignment.driver_id == driver.id
+        ).first()
+        if not assignment:
+            return {"routes": [], "buses": [], "assigned": False}
+        bus = db.query(Bus).filter(
+            Bus.id == assignment.bus_id, Bus.active == 1
+        ).first()
+        if not bus or not bus.route_id:
+            return {"routes": [], "buses": [], "assigned": False}
+        route = db.query(Route).filter(Route.id == bus.route_id).first()
+        if not route:
+            return {"routes": [], "buses": [], "assigned": False}
         return {
-            "routes": [{"id": r.id, "name": r.name, "origin": r.origin,
-                        "destination": r.destination} for r in routes],
-            "buses": [{"id": b.id, "plate_number": b.plate_number,
-                       "route_id": b.route_id} for b in buses],
+            "routes": [{"id": route.id, "name": route.name, "origin": route.origin,
+                        "destination": route.destination}],
+            "buses": [{"id": bus.id, "plate_number": bus.plate_number,
+                       "route_id": bus.route_id}],
+            "assigned": True,
         }
 
     @application.get("/api/driver/me")
@@ -1167,10 +1179,17 @@ def create_app(
         db: Session = Depends(get_db),
         driver: Driver = Depends(require_driver),
     ):
-        bus = db.query(Bus).filter(Bus.id == payload.bus_id, Bus.active == 1).first()
+        assignment = db.query(DriverAssignment).filter(
+            DriverAssignment.driver_id == driver.id
+        ).first()
+        if not assignment or assignment.bus_id != payload.bus_id:
+            raise HTTPException(status_code=403, detail="لم تخصص الإدارة هذه الحافلة لحسابك")
+        bus = db.query(Bus).filter(Bus.id == assignment.bus_id, Bus.active == 1).first()
         route = db.query(Route).filter(Route.id == payload.route_id).first()
         if not bus or not route:
             raise HTTPException(status_code=404, detail="الحافلة أو الخط غير موجود أو موقوف")
+        if bus.route_id != route.id:
+            raise HTTPException(status_code=409, detail="الخط المحدد لا يطابق خط الحافلة")
         if bus.route_id != route.id:
             raise HTTPException(status_code=409, detail="الخط المحدد لا يطابق خط الحافلة")
         open_shift = db.query(DriverShift).filter(
@@ -1210,9 +1229,82 @@ def create_app(
     @application.get("/api/drivers")
     def list_drivers(db: Session = Depends(get_db),
                      _admin: str = Depends(require_admin)):
-        return [{"id": d.id, "full_name": d.full_name, "username": d.username,
-                 "device_id": d.device_id, "active": bool(d.active)}
-                for d in db.query(Driver).order_by(Driver.id).all()]
+        rows = db.query(Driver).order_by(Driver.id).all()
+        result = []
+        for driver in rows:
+            assignment = db.query(DriverAssignment).filter(
+                DriverAssignment.driver_id == driver.id
+            ).first()
+            bus = db.query(Bus).filter(Bus.id == assignment.bus_id).first() if assignment else None
+            result.append({
+                "id": driver.id, "full_name": driver.full_name,
+                "username": driver.username, "device_id": driver.device_id,
+                "active": bool(driver.active),
+                "assigned_bus_id": bus.id if bus else None,
+                "assigned_bus": bus.plate_number if bus else None,
+            })
+        return result
+
+    @application.put("/api/drivers/{driver_id}/assignment")
+    def assign_driver_bus(
+        driver_id: int,
+        payload: DriverAssignmentUpdate,
+        db: Session = Depends(get_db),
+        admin: str = Depends(require_admin),
+    ):
+        driver = db.query(Driver).filter(
+            Driver.id == driver_id, Driver.active == 1
+        ).first()
+        if not driver:
+            raise HTTPException(status_code=404, detail="السائق غير موجود أو موقوف")
+        bus = db.query(Bus).filter(
+            Bus.id == payload.bus_id, Bus.active == 1
+        ).first()
+        if not bus or not bus.route_id:
+            raise HTTPException(status_code=404, detail="الحافلة غير موجودة أو لا يوجد لها خط محدد")
+        existing = db.query(DriverAssignment).filter(
+            DriverAssignment.bus_id == bus.id,
+            DriverAssignment.driver_id != driver.id,
+        ).first()
+        if existing:
+            raise HTTPException(status_code=409, detail="الحافلة مخصصة لحساب سائق آخر")
+        assignment = db.query(DriverAssignment).filter(
+            DriverAssignment.driver_id == driver.id
+        ).first()
+        if assignment:
+            assignment.bus_id = bus.id
+            assignment.assigned_by = admin
+        else:
+            assignment = DriverAssignment(
+                driver_id=driver.id, bus_id=bus.id, assigned_by=admin
+            )
+            db.add(assignment)
+        db.commit()
+        return {
+            "driver_id": driver.id, "bus_id": bus.id,
+            "plate_number": bus.plate_number, "route_id": bus.route_id,
+            "status": "ASSIGNED",
+        }
+
+    @application.delete("/api/drivers/{driver_id}/assignment")
+    def remove_driver_assignment(
+        driver_id: int,
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
+        assignment = db.query(DriverAssignment).filter(
+            DriverAssignment.driver_id == driver_id
+        ).first()
+        if not assignment:
+            raise HTTPException(status_code=404, detail="لا يوجد تخصيص لهذا السائق")
+        open_shift = db.query(DriverShift).filter(
+            DriverShift.driver_id == driver_id, DriverShift.status == "OPEN"
+        ).first()
+        if open_shift:
+            raise HTTPException(status_code=409, detail="أنه الوردية المفتوحة قبل تغيير تخصيص الحافلة")
+        db.delete(assignment)
+        db.commit()
+        return {"driver_id": driver_id, "status": "UNASSIGNED"}
 
     @application.patch("/api/drivers/{driver_id}/status")
     def set_driver_status(driver_id: int, active: bool,
