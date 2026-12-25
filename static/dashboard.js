@@ -52,11 +52,12 @@ function bindForm(id, buildPayload, successMessage) {
 
 async function initialize() {
   try {
-    const [routes, buses, cards, centers] = await Promise.all([
+    const [routes, buses, cards, centers, drivers] = await Promise.all([
       readRecords("/api/routes"),
       readRecords("/api/buses"),
       readRecords("/api/cards"),
       readRecords("/api/centers"),
+      readRecords("/api/drivers"),
     ]);
     const routeSelect = document.querySelector('#bus-form select[name="route_id"]');
     routeSelect.replaceChildren(new Option("اختر مسارًا", ""));
@@ -70,6 +71,17 @@ async function initialize() {
     centerSelect.replaceChildren(new Option("اختر مركزاً", ""));
     centers.filter((center) => center.active).forEach((center) =>
       centerSelect.add(new Option(`${center.name} - ${center.code}`, center.id))
+    );
+
+    const driverSelect = document.querySelector('#driver-assignment-form select[name="driver_id"]');
+    driverSelect.replaceChildren(new Option("اختر السائق", ""));
+    drivers.filter((driver) => driver.active).forEach((driver) =>
+      driverSelect.add(new Option(driver.full_name + " - " + driver.username, driver.id))
+    );
+    const assignmentBusSelect = document.querySelector('#driver-assignment-form select[name="bus_id"]');
+    assignmentBusSelect.replaceChildren(new Option("اختر الحافلة", ""));
+    buses.filter((bus) => bus.active).forEach((bus) =>
+      assignmentBusSelect.add(new Option(bus.plate_number, bus.id))
     );
 
     const cardSelect = document.querySelector('#topup-form select[name="card_id"]');
@@ -90,6 +102,25 @@ bindForm("#driver-form", {
   path: "/api/drivers",
   data: (values) => values,
 }, "تم إنشاء حساب السائق. احفظ بيانات الدخول ومعرّف الجهاز لدى الإدارة بشكل آمن.");
+
+const assignmentForm = document.querySelector("#driver-assignment-form");
+assignmentForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = assignmentForm.querySelector("button");
+  button.disabled = true;
+  try {
+    const values = formValues(assignmentForm);
+    await request(`/api/drivers/${Number(values.driver_id)}/assignment`, "PUT", {
+      bus_id: Number(values.bus_id),
+    });
+    showNotice("تم تخصيص الحافلة للسائق بنجاح");
+    window.location.reload();
+  } catch (error) {
+    showNotice(error.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
 
 bindForm("#passenger-form", {
   path: "/api/passengers",
