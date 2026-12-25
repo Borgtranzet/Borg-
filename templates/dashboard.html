@@ -47,6 +47,29 @@
         <button>إصدار البطاقة</button>
         <small>الرقم المطبوع مستقل عن رقم NFC، ويمكن تركه فارغًا وربطه لاحقًا.</small>
       </form>
+      <form class="panel form" id="driver-form">
+        <h2>إنشاء حساب سائق</h2>
+        <label>اسم السائق<input name="full_name" required minlength="2"></label>
+        <label>اسم المستخدم<input name="username" required minlength="3" autocomplete="off"></label>
+        <label>كلمة المرور (12 محرفاً على الأقل)<input name="password" type="password" required minlength="12" autocomplete="new-password"></label>
+        <label>معرّف جهاز الباص<input name="device_id" required minlength="6" autocomplete="off"></label>
+        <button>إنشاء حساب السائق</button>
+        <small>معرّف الجهاز الحالي تعريف أولي وليس إثباتاً عتادياً.</small>
+      </form>
+      <form class="panel form" id="passenger-form">
+        <h2>إنشاء حساب راكب</h2>
+        <label>رقم بطاقة BORJ المطبوع<input name="card_number" required autocomplete="off"></label>
+        <label>اسم المستخدم<input name="username" required minlength="3" autocomplete="off"></label>
+        <label>كلمة المرور (12 محرفاً على الأقل)<input name="password" type="password" required minlength="12" autocomplete="new-password"></label>
+        <button>إنشاء حساب الراكب</button>
+        <small>يجب إصدار البطاقة أولاً وربط الحساب بها.</small>
+      </form>
+      <form class="panel form" id="center-form">
+        <h2>إنشاء مركز شحن</h2>
+        <label>اسم المركز<input name="name" required minlength="2"></label>
+        <label>رمز المركز<input name="code" required minlength="3"></label>
+        <button>إنشاء المركز</button>
+      </form>
       <form class="panel form" id="topup-form">
         <h2>شحن بطاقة</h2>
         <label>البطاقة<select name="card_id" required><option value="">لا توجد بطاقات</option></select></label>
