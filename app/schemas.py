@@ -120,3 +120,14 @@ class CenterFundingRequestCreate(BaseModel):
     idempotency_key: Annotated[str, StringConstraints(min_length=8, max_length=128, strip_whitespace=True)]
     reason: Annotated[str, StringConstraints(min_length=5, max_length=500, strip_whitespace=True)]
     external_reference: Annotated[str, StringConstraints(min_length=3, max_length=128, strip_whitespace=True)]
+
+
+class PassengerCreate(BaseModel):
+    card_number: Annotated[str, StringConstraints(min_length=1, max_length=64, strip_whitespace=True)]
+    username: Identifier
+    password: Annotated[str, StringConstraints(min_length=12, max_length=128)]
+
+
+class PassengerLogin(BaseModel):
+    username: Identifier
+    password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
