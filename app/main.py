@@ -1262,6 +1262,18 @@ def create_app(
         ).first()
         if not bus or not bus.route_id:
             raise HTTPException(status_code=404, detail="الحافلة غير موجودة أو لا يوجد لها خط محدد")
+        open_shift = db.query(DriverShift).filter(
+            DriverShift.driver_id == driver.id,
+            DriverShift.status == "OPEN",
+        ).first()
+        if open_shift:
+            raise HTTPException(status_code=409, detail="لا يمكن تغيير الحافلة أثناء وردية مفتوحة")
+        bus_open_shift = db.query(DriverShift).filter(
+            DriverShift.bus_id == bus.id,
+            DriverShift.status == "OPEN",
+        ).first()
+        if bus_open_shift:
+            raise HTTPException(status_code=409, detail="الحافلة تعمل حالياً ضمن وردية مفتوحة")
         existing = db.query(DriverAssignment).filter(
             DriverAssignment.bus_id == bus.id,
             DriverAssignment.driver_id != driver.id,
