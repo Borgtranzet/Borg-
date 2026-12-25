@@ -448,6 +448,18 @@ def create_app(
             ],
         }
 
+    @application.get("/api/centers")
+    def list_centers(
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
+        return [{
+            "id": center.id,
+            "name": center.name,
+            "code": center.code,
+            "active": bool(center.active),
+        } for center in db.query(Center).order_by(Center.id).all()]
+
     @application.post("/api/centers", status_code=201)
     def create_center(payload: CenterCreate, db: Session = Depends(get_db),
                       _admin: str = Depends(require_admin)):
