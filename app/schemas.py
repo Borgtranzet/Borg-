@@ -131,3 +131,7 @@ class PassengerCreate(BaseModel):
 class PassengerLogin(BaseModel):
     username: Identifier
     password: Annotated[str, StringConstraints(min_length=1, max_length=128)]
+
+
+class DriverAssignmentUpdate(BaseModel):
+    bus_id: int = Field(gt=0)
