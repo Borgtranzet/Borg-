@@ -298,6 +298,11 @@ def test_driver_login_session_and_self_service_shift(client):
     assert driver_client.get("/api/driver/me").json()["id"] == driver["id"]
     assert driver_client.get("/api/drivers").status_code == 401
 
+    assignment = client.put(f"/api/drivers/{driver['id']}/assignment", json={
+        "bus_id": bus["id"]
+    })
+    assert assignment.status_code == 200
+
     opened = driver_client.post("/api/driver/shifts", json={
         "bus_id": bus["id"], "route_id": route["id"], "location_consent": True
     })
