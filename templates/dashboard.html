@@ -56,6 +56,13 @@
         <button>إنشاء حساب السائق</button>
         <small>معرّف الجهاز الحالي تعريف أولي وليس إثباتاً عتادياً.</small>
       </form>
+      <form class="panel form" id="driver-assignment-form">
+        <h2>تخصيص حافلة لسائق</h2>
+        <label>السائق<select name="driver_id" required><option value="">اختر السائق</option></select></label>
+        <label>الحافلة<select name="bus_id" required><option value="">اختر الحافلة</option></select></label>
+        <button>حفظ تخصيص السائق</button>
+        <small>لا يستطيع السائق بدء وردية على حافلة غير مخصصة له.</small>
+      </form>
       <form class="panel form" id="passenger-form">
         <h2>إنشاء حساب راكب</h2>
         <label>رقم بطاقة BORJ المطبوع<input name="card_number" required autocomplete="off"></label>
