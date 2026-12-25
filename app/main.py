@@ -253,6 +253,17 @@ def create_app(
             "cards": db.query(Card).all(),
             "topups": db.query(Topup).order_by(Topup.id.desc()).limit(10).all(),
             "trips": db.query(Trip).order_by(Trip.id.desc()).limit(10).all(),
+            "drivers": db.query(Driver).order_by(Driver.id).all(),
+            "passengers": db.query(PassengerAccount, Card).join(
+                Card, PassengerAccount.card_id == Card.id
+            ).order_by(PassengerAccount.id).all(),
+            "centers": db.query(Center).order_by(Center.id).all(),
+            "center_employees": db.query(CenterEmployee, Center).join(
+                Center, CenterEmployee.center_id == Center.id
+            ).order_by(CenterEmployee.id).all(),
+            "driver_assignments": db.query(DriverAssignment, Bus).join(
+                Bus, DriverAssignment.bus_id == Bus.id
+            ).all(),
         })
 
     @application.get("/health")
