@@ -243,3 +243,28 @@ class CenterFundingRequest(Base):
     receipt_number = Column(String(64), nullable=True, unique=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     approved_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class PassengerAccount(Base):
+    """Passenger login identity linked to one issued BORJ card."""
+    __tablename__ = "passenger_accounts"
+    __table_args__ = (
+        Index("uq_passenger_account_card", "card_id", unique=True),
+    )
+    id = Column(Integer, primary_key=True, index=True)
+    card_id = Column(Integer, ForeignKey("cards.id"), nullable=False, index=True)
+    username = Column(String, nullable=False, unique=True, index=True)
+    password_hash = Column(String, nullable=False)
+    active = Column(Integer, nullable=False, default=1)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class PassengerSession(Base):
+    """Hashed bearer sessions for passenger self-service."""
+    __tablename__ = "passenger_sessions"
+    id = Column(Integer, primary_key=True, index=True)
+    passenger_id = Column(Integer, ForeignKey("passenger_accounts.id"), nullable=False, index=True)
+    token_hash = Column(String, nullable=False, unique=True, index=True)
+    expires_at_epoch = Column(Integer, nullable=False, index=True)
+    revoked_at_epoch = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
