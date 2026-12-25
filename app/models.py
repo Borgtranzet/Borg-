@@ -268,3 +268,14 @@ class PassengerSession(Base):
     expires_at_epoch = Column(Integer, nullable=False, index=True)
     revoked_at_epoch = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class DriverAssignment(Base):
+    """Admin-controlled current bus assignment for an individual driver account."""
+    __tablename__ = "driver_assignments"
+    id = Column(Integer, primary_key=True, index=True)
+    driver_id = Column(Integer, ForeignKey("drivers.id"), nullable=False, unique=True, index=True)
+    bus_id = Column(Integer, ForeignKey("buses.id"), nullable=False, unique=True, index=True)
+    assigned_by = Column(String(128), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
