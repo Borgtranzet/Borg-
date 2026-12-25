@@ -136,8 +136,10 @@ bindForm("#center-employee-form", {
   path: null,
   data: (values) => {
     const centerId = Number(values.center_id);
-    delete values.center_id;
-    return { path: `/api/centers/${centerId}/employees`, data: values };
+    return {
+      path: `/api/centers/${centerId}/employees`,
+      data: { ...values, center_id: centerId },
+    };
   },
 }, "تم إنشاء حساب موظف المركز.");
 
