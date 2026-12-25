@@ -158,6 +158,26 @@ def create_app(
             raise HTTPException(status_code=401, detail="بطاقة الراكب موقوفة")
         return passenger, card, session
 
+    def require_transport_manager(
+        credentials: HTTPBasicCredentials = Depends(basic_auth),
+    ):
+        username_matches = hmac.compare_digest(credentials.username, transport_manager_username or "")
+        password_matches = hmac.compare_digest(credentials.password, transport_manager_password or "")
+        if not (transport_manager_username and transport_manager_password and username_matches and password_matches):
+            raise HTTPException(status_code=401, detail="بيانات دخول مدير النقل غير صحيحة",
+                                headers={"WWW-Authenticate": "Basic"})
+        return credentials.username
+
+    def require_admin(
+        credentials: HTTPBasicCredentials = Depends(basic_auth),
+    ):
+        username_matches = hmac.compare_digest(credentials.username, admin_username or "")
+        password_matches = hmac.compare_digest(credentials.password, admin_password or "")
+        if not (admin_username and admin_password and username_matches and password_matches):
+            raise HTTPException(status_code=401, detail="بيانات دخول الإدارة غير صحيحة",
+                                headers={"WWW-Authenticate": "Basic"})
+        return credentials.username
+
     def require_center(
         credentials: HTTPAuthorizationCredentials | None = Depends(bearer_auth),
         db: Session = Depends(get_db),
@@ -1179,8 +1199,55 @@ def create_app(
     def list_drivers(db: Session = Depends(get_db),
                      _admin: str = Depends(require_admin)):
         return [{"id": d.id, "full_name": d.full_name, "username": d.username,
-                 "active": bool(d.active)}
+                 "device_id": d.device_id, "active": bool(d.active)}
                 for d in db.query(Driver).order_by(Driver.id).all()]
+
+    @application.patch("/api/drivers/{driver_id}/status")
+    def set_driver_status(driver_id: int, active: bool,
+                          db: Session = Depends(get_db),
+                          _admin: str = Depends(require_admin)):
+        driver = db.query(Driver).filter(Driver.id == driver_id).first()
+        if not driver:
+            raise HTTPException(status_code=404, detail="السائق غير موجود")
+        driver.active = 1 if active else 0
+        if not active:
+            db.query(DriverSession).filter(
+                DriverSession.driver_id == driver.id,
+                DriverSession.revoked_at_epoch.is_(None),
+            ).update({DriverSession.revoked_at_epoch: int(time.time())})
+        db.commit()
+        return {"id": driver.id, "active": bool(driver.active)}
+
+    @application.get("/api/center/employees")
+    def list_center_employees(db: Session = Depends(get_db),
+                              _admin: str = Depends(require_admin)):
+        rows = db.query(CenterEmployee, Center).join(
+            Center, CenterEmployee.center_id == Center.id
+        ).order_by(CenterEmployee.id).all()
+        return [{
+            "id": employee.id, "center_id": center.id,
+            "center_name": center.name, "full_name": employee.full_name,
+            "username": employee.username, "device_id": employee.device_id,
+            "active": bool(employee.active),
+        } for employee, center in rows]
+
+    @application.patch("/api/center/employees/{employee_id}/status")
+    def set_center_employee_status(employee_id: int, active: bool,
+                                   db: Session = Depends(get_db),
+                                   _admin: str = Depends(require_admin)):
+        employee = db.query(CenterEmployee).filter(
+            CenterEmployee.id == employee_id
+        ).first()
+        if not employee:
+            raise HTTPException(status_code=404, detail="موظف المركز غير موجود")
+        employee.active = 1 if active else 0
+        if not active:
+            db.query(CenterSession).filter(
+                CenterSession.employee_id == employee.id,
+                CenterSession.revoked_at_epoch.is_(None),
+            ).update({CenterSession.revoked_at_epoch: int(time.time())})
+        db.commit()
+        return {"id": employee.id, "active": bool(employee.active)}
 
     @application.post("/api/driver-shifts", status_code=201)
     def start_driver_shift(payload: DriverShiftCreate, db: Session = Depends(get_db),
