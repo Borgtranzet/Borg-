@@ -18,8 +18,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .database import Base, engine
 from .center_wallet import CenterWalletError, CenterWalletInsufficientFunds, CenterWalletIdempotencyConflict, open_center_wallet_account, post_center_wallet_transaction, topup_passenger_wallet_from_center
-from .models import Bus, Card, Center, CenterEmployee, CenterSession, Driver, DriverExpense, DriverSession, DriverShift, FinancialEntry, Route, Topup, Trip, WalletAccount, CenterWalletAccount, CenterWalletTransaction, CenterFundingRequest
-from .schemas import BusCreate, CardCreate, CardNumberAssign, CenterCreate, CenterEmployeeCreate, CenterLogin, DriverCreate, DriverExpenseCreate, DriverLogin, DriverShiftCreate, DriverShiftSelfCreate, FinancialEntryCreate, RouteCreate, TopupCreate, TripCreate, CenterCardTopup, CenterWalletFunding, CenterFundingRequestCreate
+from .models import Bus, Card, Center, CenterEmployee, CenterSession, Driver, DriverExpense, DriverSession, DriverShift, FinancialEntry, Route, Topup, Trip, WalletAccount, CenterWalletAccount, CenterWalletTransaction, CenterFundingRequest, PassengerAccount, PassengerSession, WalletTransaction
+from .schemas import BusCreate, CardCreate, CardNumberAssign, CenterCreate, CenterEmployeeCreate, CenterLogin, DriverCreate, DriverExpenseCreate, DriverLogin, DriverShiftCreate, DriverShiftSelfCreate, FinancialEntryCreate, RouteCreate, TopupCreate, TripCreate, CenterCardTopup, CenterWalletFunding, CenterFundingRequestCreate, PassengerCreate, PassengerLogin
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -132,6 +132,31 @@ def create_app(
         if not driver:
             raise HTTPException(status_code=401, detail="حساب السائق موقوف")
         return driver
+
+    def require_passenger(
+        credentials: HTTPAuthorizationCredentials | None = Depends(bearer_auth),
+        db: Session = Depends(get_db),
+    ):
+        if credentials is None or credentials.scheme.lower() != "bearer":
+            raise HTTPException(status_code=401, detail="يلزم تسجيل دخول الراكب")
+        token_hash = hashlib.sha256(credentials.credentials.encode("utf-8")).hexdigest()
+        session = db.query(PassengerSession).filter(
+            PassengerSession.token_hash == token_hash,
+            PassengerSession.revoked_at_epoch.is_(None),
+            PassengerSession.expires_at_epoch > int(time.time()),
+        ).first()
+        if not session:
+            raise HTTPException(status_code=401, detail="جلسة الراكب منتهية أو ملغاة")
+        passenger = db.query(PassengerAccount).filter(
+            PassengerAccount.id == session.passenger_id,
+            PassengerAccount.active == 1,
+        ).first()
+        if not passenger:
+            raise HTTPException(status_code=401, detail="حساب الراكب موقوف")
+        card = db.query(Card).filter(Card.id == passenger.card_id, Card.active == 1).first()
+        if not card:
+            raise HTTPException(status_code=401, detail="بطاقة الراكب موقوفة")
+        return passenger, card, session
 
     def require_center(
         credentials: HTTPAuthorizationCredentials | None = Depends(bearer_auth),
@@ -852,6 +877,140 @@ def create_app(
             "center_id": center.id,
             "center_name": center.name,
         }
+
+    @application.post("/api/passengers", status_code=201)
+    def create_passenger(
+        payload: PassengerCreate,
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
+        """Create a passenger login for an already issued card; no wallet is funded here."""
+        card = db.query(Card).filter(
+            Card.card_number == payload.card_number,
+            Card.active == 1,
+        ).first()
+        if not card:
+            raise HTTPException(status_code=404, detail="البطاقة غير موجودة أو موقوفة")
+        existing = db.query(PassengerAccount).filter(
+            PassengerAccount.card_id == card.id
+        ).first()
+        if existing:
+            raise HTTPException(status_code=409, detail="يوجد حساب راكب مرتبط بهذه البطاقة")
+        salt = secrets.token_bytes(16)
+        digest = hashlib.scrypt(
+            payload.password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1
+        )
+        passenger = PassengerAccount(
+            card_id=card.id,
+            username=payload.username,
+            password_hash=salt.hex() + "$" + digest.hex(),
+            active=1,
+        )
+        db.add(passenger)
+        commit_or_conflict(db, "اسم المستخدم مستخدم أو البطاقة مرتبطة بحساب آخر")
+        db.refresh(passenger)
+        return {
+            "id": passenger.id,
+            "username": passenger.username,
+            "card_number": card.card_number,
+            "active": True,
+        }
+
+    @application.post("/api/passenger/login")
+    def passenger_login(payload: PassengerLogin, db: Session = Depends(get_db)):
+        passenger = db.query(PassengerAccount).filter(
+            PassengerAccount.username == payload.username,
+            PassengerAccount.active == 1,
+        ).first()
+        valid = False
+        if passenger:
+            try:
+                salt_hex, digest_hex = passenger.password_hash.split("$", 1)
+                calculated = hashlib.scrypt(
+                    payload.password.encode("utf-8"),
+                    salt=bytes.fromhex(salt_hex), n=2**14, r=8, p=1,
+                )
+                valid = hmac.compare_digest(calculated.hex(), digest_hex)
+            except (ValueError, TypeError):
+                valid = False
+        if not valid:
+            raise HTTPException(status_code=401, detail="اسم المستخدم أو كلمة المرور غير صحيحة")
+        card = db.query(Card).filter(
+            Card.id == passenger.card_id, Card.active == 1
+        ).first()
+        if not card:
+            raise HTTPException(status_code=401, detail="بطاقة الراكب موقوفة")
+        token = secrets.token_urlsafe(32)
+        db.add(PassengerSession(
+            passenger_id=passenger.id,
+            token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
+            expires_at_epoch=int(time.time()) + 30 * 24 * 60 * 60,
+        ))
+        db.commit()
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "expires_in": 2592000,
+            "passenger": {"id": passenger.id, "username": passenger.username},
+            "card": {"card_number": card.card_number, "holder_name": card.holder_name},
+        }
+
+    @application.get("/api/passenger/me")
+    def passenger_me(context=Depends(require_passenger), db: Session = Depends(get_db)):
+        passenger, card, _session = context
+        wallet = db.query(WalletAccount).filter(
+            WalletAccount.card_id == card.id,
+            WalletAccount.currency == "SYP",
+        ).first()
+        return {
+            "passenger": {"id": passenger.id, "username": passenger.username},
+            "card": {
+                "card_number": card.card_number,
+                "holder_name": card.holder_name,
+                "status": "ACTIVE",
+            },
+            "wallet": {
+                "version": 2,
+                "status": wallet.status if wallet else "NOT_INITIALIZED",
+                "balance_syp": wallet.balance_syp if wallet and wallet.status == "ACTIVE" else None,
+                "currency": "SYP",
+            },
+            "note": "رصيد Wallet v2 فقط؛ لا يعرض هذا المسار رصيد BORJ PAY القديم.",
+        }
+
+    @application.get("/api/passenger/transactions")
+    def passenger_transactions(
+        limit: int = 30,
+        db: Session = Depends(get_db),
+        context=Depends(require_passenger),
+    ):
+        passenger, card, _session = context
+        safe_limit = max(1, min(limit, 100))
+        rows = db.query(WalletTransaction).filter(
+            WalletTransaction.card_id == card.id,
+            WalletTransaction.currency == "SYP",
+        ).order_by(
+            WalletTransaction.created_at.desc(), WalletTransaction.id.desc()
+        ).limit(safe_limit).all()
+        return {
+            "card_number": card.card_number,
+            "wallet_version": 2,
+            "transactions": [{
+                "id": row.id,
+                "kind": row.kind,
+                "amount_syp": row.amount_syp,
+                "balance_after_syp": row.balance_after_syp,
+                "reference": row.reference,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+            } for row in rows],
+        }
+
+    @application.post("/api/passenger/logout")
+    def passenger_logout(context=Depends(require_passenger)):
+        _passenger, _card, session = context
+        session.revoked_at_epoch = int(time.time())
+        # The session is committed through the request-scoped database dependency.
+        return {"status": "logged_out"}
 
     @application.post("/api/drivers", status_code=201)
     def create_driver(payload: DriverCreate, db: Session = Depends(get_db),
