@@ -959,3 +959,32 @@ def test_driver_must_use_admin_assigned_bus_and_route(client):
     removal = client.delete(f"/api/drivers/{driver['id']}/assignment")
     assert removal.status_code == 409
     driver_client.close()
+
+
+def test_admin_can_disable_passenger_and_revoke_sessions(client):
+    card = client.post("/api/cards", json={
+        "nfc_uid": "PASSENGER-DISABLE-UID",
+        "card_number": "BORJ-DISABLE-001",
+        "holder_name": "راكب تعطيل",
+    }).json()
+    passenger = client.post("/api/passengers", json={
+        "card_number": "BORJ-DISABLE-001",
+        "username": "passenger-disable",
+        "password": "Passenger-Disable-Secure-123",
+    }).json()
+    login = client.post("/api/passenger/login", json={
+        "username": "passenger-disable",
+        "password": "Passenger-Disable-Secure-123",
+    })
+    assert login.status_code == 200
+    passenger_client = TestClient(client.app)
+    passenger_client.headers.update({
+        "Authorization": "Bearer " + login.json()["access_token"]
+    })
+    assert passenger_client.get("/api/passenger/me").status_code == 200
+    disabled = client.patch(
+        f"/api/passengers/{passenger['id']}/status?active=false"
+    )
+    assert disabled.status_code == 200
+    assert passenger_client.get("/api/passenger/me").status_code == 401
+    passenger_client.close()
