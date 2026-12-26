@@ -13,6 +13,10 @@
       <div><p class="eyebrow">شركة BORJ للنقل الداخلي - الرقة</p><h1>إدارة النقل</h1></div>
       <span class="live">● النظام يعمل</span>
     </header>
+    <section class="panel" role="alert" aria-live="polite">
+      <h2>نسخة تجريبية — بيانات اختبار فقط</h2>
+      <p>هذه النسخة غير معتمدة للشحن أو خصم الأجور أو حفظ بيانات الركاب الحقيقية. لا تُدخل أرصدة أو معلومات مالية فعلية. يلزم إعداد قاعدة بيانات دائمة ونسخ احتياطي واختبار الصلاحيات قبل التشغيل الميداني.</p>
+    </section>
     <section class="stats">
       <article><span>المسارات</span><strong>{{ routes|length }}</strong></article>
       <article><span>الحافلات</span><strong>{{ buses|length }}</strong></article>
@@ -43,6 +47,45 @@
         <button>إصدار البطاقة</button>
         <small>الرقم المطبوع مستقل عن رقم NFC، ويمكن تركه فارغًا وربطه لاحقًا.</small>
       </form>
+      <form class="panel form" id="driver-form">
+        <h2>إنشاء حساب سائق</h2>
+        <label>اسم السائق<input name="full_name" required minlength="2"></label>
+        <label>اسم المستخدم<input name="username" required minlength="3" autocomplete="off"></label>
+        <label>كلمة المرور (12 محرفاً على الأقل)<input name="password" type="password" required minlength="12" autocomplete="new-password"></label>
+        <label>معرّف جهاز الباص<input name="device_id" required minlength="6" autocomplete="off"></label>
+        <button>إنشاء حساب السائق</button>
+        <small>معرّف الجهاز الحالي تعريف أولي وليس إثباتاً عتادياً.</small>
+      </form>
+      <form class="panel form" id="driver-assignment-form">
+        <h2>تخصيص حافلة لسائق</h2>
+        <label>السائق<select name="driver_id" required><option value="">اختر السائق</option></select></label>
+        <label>الحافلة<select name="bus_id" required><option value="">اختر الحافلة</option></select></label>
+        <button>حفظ تخصيص السائق</button>
+        <small>لا يستطيع السائق بدء وردية على حافلة غير مخصصة له.</small>
+      </form>
+      <form class="panel form" id="passenger-form">
+        <h2>إنشاء حساب راكب</h2>
+        <label>رقم بطاقة BORJ المطبوع<input name="card_number" required autocomplete="off"></label>
+        <label>اسم المستخدم<input name="username" required minlength="3" autocomplete="off"></label>
+        <label>كلمة المرور (12 محرفاً على الأقل)<input name="password" type="password" required minlength="12" autocomplete="new-password"></label>
+        <button>إنشاء حساب الراكب</button>
+        <small>يجب إصدار البطاقة أولاً وربط الحساب بها.</small>
+      </form>
+      <form class="panel form" id="center-form">
+        <h2>إنشاء مركز شحن</h2>
+        <label>اسم المركز<input name="name" required minlength="2"></label>
+        <label>رمز المركز<input name="code" required minlength="3"></label>
+        <button>إنشاء المركز</button>
+      </form>
+      <form class="panel form" id="center-employee-form">
+        <h2>إنشاء حساب موظف مركز الشحن</h2>
+        <label>المركز<select name="center_id" required><option value="">أنشئ مركزاً أولاً</option></select></label>
+        <label>اسم الموظف<input name="full_name" required minlength="2"></label>
+        <label>اسم المستخدم<input name="username" required minlength="3"></label>
+        <label>كلمة المرور (12 محرفاً على الأقل)<input name="password" type="password" required minlength="12" autocomplete="new-password"></label>
+        <label>معرّف جهاز المركز<input name="device_id" required minlength="6"></label>
+        <button>إنشاء حساب الموظف</button>
+      </form>
       <form class="panel form" id="topup-form">
         <h2>شحن بطاقة</h2>
         <label>البطاقة<select name="card_id" required><option value="">لا توجد بطاقات</option></select></label>
@@ -71,6 +114,36 @@
         {% if trips %}<table><thead><tr><th>رقم الرحلة</th><th>البطاقة</th><th>الأجرة</th></tr></thead><tbody>
         {% for item in trips %}<tr><td>{{ item.id }}</td><td>{{ item.card_id }}</td><td>{{ "%.0f"|format(item.fare) }} ل.س</td></tr>{% endfor %}
         </tbody></table>{% else %}<p class="empty">لا توجد رحلات مسجلة.</p>{% endif %}
+      </article>
+      <article class="panel links"><h2>بوابات النظام</h2>
+        <a href="/static/driver.html">بوابة السائق</a>
+        <a href="/static/passenger.html">بوابة الراكب</a>
+        <a href="/static/center.html">بوابة مركز الشحن</a>
+        <a href="/docs">توثيق واجهات API</a>
+      </article>
+      <article class="panel"><h2>حسابات السائقين</h2>
+        {% if drivers %}<table><thead><tr><th>رقم</th><th>السائق</th><th>اسم المستخدم</th><th>الجهاز</th><th>الحالة</th></tr></thead><tbody>
+        {% for item in drivers %}<tr><td>{{ item.id }}</td><td>{{ item.full_name }}</td><td>{{ item.username }}</td><td>{{ item.device_id }}</td><td>{{ "فعال" if item.active else "موقوف" }}</td></tr>{% endfor %}
+        </tbody></table>{% else %}<p class="empty">لا توجد حسابات سائقين.</p>{% endif %}
+      </article>
+      <article class="panel"><h2>تخصيص الحافلات للسائقين</h2>
+        {% if driver_assignments %}<table><thead><tr><th>السائق</th><th>الحافلة</th><th>رقم الحافلة</th></tr></thead><tbody>
+        {% for assignment, bus in driver_assignments %}<tr><td>{{ assignment.driver_id }}</td><td>{{ bus.plate_number }}</td><td>{{ bus.id }}</td></tr>{% endfor %}
+        </tbody></table>{% else %}<p class="empty">لم يتم تخصيص حافلات بعد.</p>{% endif %}
+      </article>
+      <article class="panel"><h2>حسابات الركاب</h2>
+        {% if passengers %}<table><thead><tr><th>الراكب</th><th>اسم المستخدم</th><th>رقم البطاقة</th><th>الحالة</th></tr></thead><tbody>
+        {% for passenger, card in passengers %}<tr><td>{{ card.holder_name or "—" }}</td><td>{{ passenger.username }}</td><td>{{ card.card_number }}</td><td>{{ "فعال" if passenger.active and card.active else "موقوف" }}</td></tr>{% endfor %}
+        </tbody></table>{% else %}<p class="empty">لا توجد حسابات ركاب.</p>{% endif %}
+      </article>
+      <article class="panel"><h2>مراكز الشحن وموظفوها</h2>
+        {% if centers %}<table><thead><tr><th>المركز</th><th>الرمز</th><th>الحالة</th><th>الموظفون</th></tr></thead><tbody>
+        {% for center in centers %}<tr><td>{{ center.name }}</td><td>{{ center.code }}</td><td>{{ "فعال" if center.active else "موقوف" }}</td><td>{% for employee, employee_center in center_employees if employee_center.id == center.id %}<span>{{ employee.full_name }} ({{ employee.username }}) {% if employee.active %}فعال{% else %}موقوف{% endif %}</span><br>{% else %}لا يوجد{% endfor %}</td></tr>{% endfor %}
+        </tbody></table>{% else %}<p class="empty">لا توجد مراكز شحن.</p>{% endif %}
+      </article>
+      <article class="panel"><h2>إدارة حالة موظفي مراكز الشحن</h2>
+        <p class="muted">إيقاف الموظف يلغي جلسة دخوله الحالية فوراً.</p>
+        <div id="center-employee-status-list" class="table-wrap"><p class="empty">جارٍ تحميل موظفي المراكز...</p></div>
       </article>
       <article class="panel links"><h2>أدوات النظام</h2><a href="/docs">توثيق واجهات API</a><a href="/api/dashboard">إحصاءات JSON</a><a href="/health">فحص حالة الخادم</a></article>
     </section>

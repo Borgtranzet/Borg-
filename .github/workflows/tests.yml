@@ -2,13 +2,29 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, borj-secure-development]
   pull_request:
     branches: [main]
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: borj_test
+          POSTGRES_PASSWORD: borj_test_password
+          POSTGRES_DB: borj_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U borj_test -d borj_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      BORJ_TEST_POSTGRES_URL: postgresql+psycopg://borj_test:borj_test_password@localhost:5432/borj_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
