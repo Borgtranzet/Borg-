@@ -988,3 +988,36 @@ def test_admin_can_disable_passenger_and_revoke_sessions(client):
     assert disabled.status_code == 200
     assert passenger_client.get("/api/passenger/me").status_code == 401
     passenger_client.close()
+
+
+def test_admin_can_disable_center_employee_and_revoke_session(client):
+    center = client.post("/api/centers", json={
+        "name": "مركز اختبار الإيقاف", "code": "CENTER-DISABLE-01"
+    }).json()
+    employee = client.post(f"/api/centers/{center['id']}/employees", json={
+        "center_id": center["id"], "full_name": "موظف اختبار",
+        "username": "center-disable-user",
+        "password": "Center-Disable-Secure-123",
+        "device_id": "CENTER-DISABLE-DEVICE-01"
+    })
+    assert employee.status_code == 201
+    login = client.post("/api/center/login", json={
+        "username": "center-disable-user",
+        "password": "Center-Disable-Secure-123",
+        "device_id": "CENTER-DISABLE-DEVICE-01"
+    })
+    assert login.status_code == 200
+    center_client = TestClient(client.app)
+    center_client.headers.update({
+        "Authorization": "Bearer " + login.json()["access_token"]
+    })
+    assert center_client.get("/api/center/me").status_code == 200
+    disabled = client.patch(
+        f"/api/center/employees/{employee.json()['id']}/status?active=false"
+    )
+    assert disabled.status_code == 200
+    assert center_client.get("/api/center/me").status_code == 401
+    listed = client.get("/api/center/employees")
+    assert listed.status_code == 200
+    assert next(x for x in listed.json() if x["id"] == employee.json()["id"])["active"] is False
+    center_client.close()
