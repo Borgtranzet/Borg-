@@ -1074,6 +1074,27 @@ def create_app(
             "active": bool(passenger.active and card.active),
         } for passenger, card in rows]
 
+    @application.patch("/api/passengers/{passenger_id}/status")
+    def set_passenger_status(
+        passenger_id: int,
+        active: bool,
+        db: Session = Depends(get_db),
+        _admin: str = Depends(require_admin),
+    ):
+        passenger = db.query(PassengerAccount).filter(
+            PassengerAccount.id == passenger_id
+        ).first()
+        if not passenger:
+            raise HTTPException(status_code=404, detail="حساب الراكب غير موجود")
+        passenger.active = 1 if active else 0
+        if not active:
+            db.query(PassengerSession).filter(
+                PassengerSession.passenger_id == passenger.id,
+                PassengerSession.revoked_at_epoch.is_(None),
+            ).update({PassengerSession.revoked_at_epoch: int(time.time())})
+        db.commit()
+        return {"id": passenger.id, "active": bool(passenger.active)}
+
     @application.post("/api/drivers", status_code=201)
     def create_driver(payload: DriverCreate, db: Session = Depends(get_db),
                       _admin: str = Depends(require_admin)):
