@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101d35">
+<title>BORJ PASSENGER | معاينة الدفع</title>
+<style>
+:root{--navy:#101d35;--blue:#1768b2;--gold:#c6a15a;--green:#16834a;--muted:#718198}
+*{box-sizing:border-box}body{margin:0;background:#eef2f7;font-family:Tahoma,Arial,sans-serif;color:#172b45}.app{max-width:460px;min-height:100vh;margin:auto;background:#fff;box-shadow:0 0 25px #14243b18}
+header{background:linear-gradient(145deg,#101d35,#1d4772);padding:22px 18px 30px;color:white;border-radius:0 0 26px 26px}.top{display:flex;justify-content:space-between;align-items:center}.brand{font-size:22px;font-weight:bold}.tag{font-size:11px;color:#c5d5e8;background:#ffffff18;border:1px solid #ffffff30;border-radius:20px;padding:7px 10px}h1{font-size:21px;margin:22px 0 5px}.sub{font-size:12px;color:#c5d5e8}
+main{padding:16px}.card{background:white;border:1px solid #e5eaf0;border-radius:17px;padding:16px;margin-bottom:13px;box-shadow:0 5px 18px #14243b0a}.balance{font-size:28px;font-weight:bold;color:#142e50;margin-top:6px}.small{font-size:12px;color:var(--muted)}.scan{background:#f0f6fc;border:1px dashed #8eb4da;border-radius:16px;padding:24px 15px;text-align:center}.scanicon{font-size:54px;color:var(--blue)}button{width:100%;border:0;border-radius:12px;padding:14px;font:bold 14px Tahoma;cursor:pointer;background:var(--blue);color:white;margin-top:10px}button.alt{background:#edf3f9;color:#204d78}button:disabled{opacity:.5}.row{display:flex;justify-content:space-between;gap:12px;align-items:center;margin:11px 0;font-size:13px}.line{height:1px;background:#edf0f4;margin:13px 0}.success{text-align:center;padding:15px 5px}.check{width:70px;height:70px;border-radius:50%;background:#e8f7ee;color:var(--green);display:grid;place-items:center;font-size:40px;margin:4px auto 12px}.hidden{display:none}.receipt{background:#f6f8fb;border-radius:13px;padding:13px}.notice{font-size:11px;line-height:1.7;color:#758399;text-align:center;padding:10px 16px 20px}
+</style></head>
+<body><div class="app">
+<header><div class="top"><div class="brand">▣ BORJ</div><span class="tag">تطبيق الراكب</span></div><h1>تنقّل بسهولة مع برج</h1><div class="sub">ادفع أجرة رحلتك بأمان من محفظتك</div></header>
+<main>
+<section id="home">
+<div class="card"><div class="small">رصيد المحفظة التجريبي</div><div class="balance" id="balance">1,000 <span style="font-size:14px">ليرة جديدة</span></div><div class="small" style="margin-top:7px">محفظة تجريبية للمعاينة فقط</div></div>
+<div class="card"><div class="scan"><div class="scanicon">▦</div><b>امسح رمز QR داخل الحافلة</b><p class="small">وجّه كاميرا هاتفك إلى الرمز الثابت الخاص بالحافلة.</p></div><button onclick="scan()">محاكاة قراءة QR</button><button class="alt" onclick="alert('في التطبيق الفعلي سيُطلب إذن الكاميرا ثم قراءة QR.')">تعليمات استخدام الكاميرا</button></div>
+<div class="card"><div class="row"><b>أجرة الرحلة المعتمدة في المثال</b><b>30 ل.س</b></div><div class="small">تظهر تفاصيل الحافلة قبل تأكيد أي خصم.</div></div>
+</section>
+<section id="confirm" class="hidden">
+<div class="card"><div class="small">تم التعرف على رمز الحافلة</div><h2 style="margin:8px 0;color:#142e50">تأكيد الرحلة</h2><div class="row"><span class="small">رقم الحافلة</span><b>B-001</b></div><div class="row"><span class="small">الخط</span><b>دوار الساعة – شارع تل أبيض</b></div><div class="line"></div><div class="row"><span>أجرة الرحلة</span><b>30 ليرة جديدة</b></div><div class="row"><span>الرصيد قبل الدفع</span><b id="before">1,000 ل.س</b></div><button onclick="pay()">تأكيد دفع 30 ليرة</button><button class="alt" onclick="back()">إلغاء والعودة</button></div>
+</section>
+<section id="done" class="hidden">
+<div class="card success"><div class="check">✓</div><h2 style="color:#16834a;margin:5px">تم الدفع بنجاح</h2><div style="font-size:25px;font-weight:bold;margin:12px">30 ل.س</div><div class="small">شكراً لاستخدامكم برج للنقل</div></div>
+<div class="card"><b>إيصال الرحلة</b><div class="line"></div><div class="receipt"><div class="row"><span class="small">رقم الإيصال</span><b>DEMO-0001</b></div><div class="row"><span class="small">الحافلة</span><b>B-001</b></div><div class="row"><span class="small">الخط</span><b>دوار الساعة – شارع تل أبيض</b></div><div class="row"><span class="small">المبلغ</span><b>30 ليرة جديدة</b></div><div class="row"><span class="small">الرصيد بعد الدفع</span><b id="after">970 ل.س</b></div><div class="row"><span class="small">الحالة</span><b style="color:#16834a">ناجحة تجريبياً</b></div></div><button onclick="resetDemo()">تجربة رحلة أخرى</button></div>
+</section>
+</main><div class="notice">هذه محاكاة واجهة فقط. لا تستخدم كاميرا فعلية أو خادم BORJ أو محفظة حقيقية، ولا تنفّذ خصماً مالياً. QR الإنتاجي يجب أن يصدر من الخادم وتُعتمد كل عملية مرة واحدة فقط.</div>
+</div>
+<script>
+let balance=1000, paid=false;
+const money=n=>n.toLocaleString('en-US')+' ل.س';
+function show(id){['home','confirm','done'].forEach(x=>document.getElementById(x).classList.toggle('hidden',x!==id))}
+function scan(){show('confirm');document.getElementById('before').textContent=money(balance)}
+function back(){show('home')}
+function pay(){if(paid){alert('تمت محاكاة منع تكرار الدفع.');return}if(balance<30){alert('الرصيد التجريبي غير كافٍ.');return}balance-=30;paid=true;document.getElementById('balance').innerHTML=money(balance)+' <span style="font-size:14px">ليرة جديدة</span>';document.getElementById('after').textContent=money(balance);show('done')}
+function resetDemo(){paid=false;show('home')}
+</script></body></html>
