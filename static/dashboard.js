@@ -52,12 +52,13 @@ function bindForm(id, buildPayload, successMessage) {
 
 async function initialize() {
   try {
-    const [routes, buses, cards, centers, drivers] = await Promise.all([
+    const [routes, buses, cards, centers, drivers, centerEmployees] = await Promise.all([
       readRecords("/api/routes"),
       readRecords("/api/buses"),
       readRecords("/api/cards"),
       readRecords("/api/centers"),
       readRecords("/api/drivers"),
+      readRecords("/api/center/employees"),
     ]);
     const routeSelect = document.querySelector('#bus-form select[name="route_id"]');
     routeSelect.replaceChildren(new Option("اختر مسارًا", ""));
@@ -83,6 +84,38 @@ async function initialize() {
     buses.filter((bus) => bus.active).forEach((bus) =>
       assignmentBusSelect.add(new Option(bus.plate_number, bus.id))
     );
+
+    const employeeHost = document.querySelector("#center-employee-status-list");
+    const employeeTable = document.createElement("table");
+    const employeeHead = document.createElement("tr");
+    ["الموظف", "المركز", "اسم المستخدم", "الجهاز", "الحالة", "الإجراء"].forEach((label) => {
+      const th = document.createElement("th"); th.textContent = label; employeeHead.append(th);
+    });
+    employeeTable.append(employeeHead);
+    centerEmployees.forEach((employee) => {
+      const tr = document.createElement("tr");
+      [employee.full_name, employee.center_name, employee.username, employee.device_id,
+       employee.active ? "فعال" : "موقوف"].forEach((value) => {
+        const td = document.createElement("td"); td.textContent = value; tr.append(td);
+      });
+      const actionCell = document.createElement("td");
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.textContent = employee.active ? "إيقاف الحساب" : "إعادة تفعيل";
+      toggle.addEventListener("click", async () => {
+        toggle.disabled = true;
+        try {
+          await request(`/api/center/employees/${employee.id}/status?active=${!employee.active}`, "PATCH");
+          showNotice(employee.active ? "تم إيقاف الموظف وإلغاء جلسة دخوله" : "تمت إعادة تفعيل الموظف");
+          window.location.reload();
+        } catch (error) {
+          showNotice(error.message, true); toggle.disabled = false;
+        }
+      });
+      actionCell.append(toggle); tr.append(actionCell); employeeTable.append(tr);
+    });
+    if (centerEmployees.length) employeeHost.replaceChildren(employeeTable);
+    else { const empty = document.createElement("p"); empty.className = "empty"; empty.textContent = "لا يوجد موظفون مسجلون."; employeeHost.replaceChildren(empty); }
 
     const cardSelect = document.querySelector('#topup-form select[name="card_id"]');
     cardSelect.replaceChildren(new Option("اختر بطاقة", ""));
