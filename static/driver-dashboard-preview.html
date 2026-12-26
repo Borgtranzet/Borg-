@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101d35">
+<title>BORJ DRIVER | معاينة لوحة السائق</title>
+<style>
+:root{--navy:#101d35;--blue:#1768b2;--gold:#c6a15a;--bg:#f3f6fa;--green:#16834a;--red:#b23b3b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:Tahoma,Arial,sans-serif;color:#172b45}
+.app{max-width:480px;margin:auto;min-height:100vh;background:#fff;box-shadow:0 0 30px #14243b18}
+header{background:linear-gradient(145deg,#101d35,#1d4772);color:white;padding:22px 18px 26px;border-radius:0 0 24px 24px}
+.brand{display:flex;justify-content:space-between;align-items:center}.brand b{font-size:22px;letter-spacing:.5px}.pill{font-size:11px;background:#174f3b;color:#bff0d1;padding:7px 10px;border-radius:30px}
+h1{font-size:21px;margin:22px 0 5px}.muted{color:#c2d1e3;font-size:12px}
+main{padding:16px}.card{background:white;border:1px solid #e4eaf1;border-radius:16px;padding:15px;margin-bottom:13px;box-shadow:0 5px 18px #152c4510}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}.label{font-size:12px;color:#738198}.value{font-weight:bold}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metric{background:#f2f6fb;border-radius:13px;padding:13px}.metric strong{display:block;font-size:24px;margin-top:6px;color:#15365a}.metric small{font-size:11px;color:#718198}
+.qrbox{display:flex;align-items:center;gap:14px}.qr{width:104px;height:104px;flex:none;border:8px solid white;outline:1px solid #dbe2eb;background:repeating-conic-gradient(#14243a 0% 25%,white 0% 50%) 0/13px 13px;position:relative}.qr:after{content:"";position:absolute;inset:28px;background:repeating-conic-gradient(#14243a 0% 25%,white 0% 50%) 0/9px 9px;border:4px solid white}
+button{border:0;border-radius:12px;padding:13px 14px;font: bold 14px Tahoma;cursor:pointer;background:var(--blue);color:#fff}button.secondary{background:#edf3f9;color:#1c4c79}button.danger{background:#fff0ef;color:var(--red)}.full{width:100%}
+.badge{font-size:11px;border-radius:20px;padding:6px 9px;background:#e8f7ee;color:var(--green)}.divider{height:1px;background:#edf0f4;margin:12px 0}
+.item{padding:9px 0;border-bottom:1px solid #edf0f4;font-size:13px}.item:last-child{border:0}
+nav{position:sticky;bottom:0;background:white;border-top:1px solid #e7ecf2;display:flex;justify-content:space-around;padding:12px 4px;color:#64758b;font-size:11px}
+nav span:first-child{color:var(--blue);font-weight:bold}
+.note{font-size:11px;color:#7b8798;line-height:1.7;text-align:center;padding:8px}
+#login{display:none}input{width:100%;padding:13px;border:1px solid #d9e1eb;border-radius:10px;margin:7px 0 13px;font:14px Tahoma}
+</style></head>
+<body><div class="app">
+<header><div class="brand"><b>▣ BORJ DRIVER</b><span class="pill">● حساب السائق</span></div><h1>أهلاً بك في ورديتك</h1><div class="muted">إدارة الرحلات والتحصيل اليومي</div></header>
+<main id="dashboard">
+<section class="card"><div class="row"><div><div class="label">السائق المسجل</div><div class="value" style="font-size:18px;margin-top:5px">سائق تجريبي 001</div></div><span class="badge">الوردية نشطة</span></div><div class="divider"></div><div class="grid"><div><div class="label">رقم الحافلة</div><b>B-001</b></div><div><div class="label">الخط الحالي</div><b>دوار الساعة</b></div></div></section>
+<section class="grid"><div class="metric"><small>عمليات الدفع</small><strong id="count">86</strong><small>عملية اليوم</small></div><div class="metric"><small>إجمالي التحصيل</small><strong id="total">2,580</strong><small>ليرة جديدة</small></div></section>
+<section class="card"><div class="row"><b>رمز QR الخاص بالحافلة</b><span class="badge">ثابت</span></div><div class="qrbox" style="margin-top:13px"><div class="qr" aria-label="رمز تجريبي زخرفي"></div><div><b>BORJ · B-001</b><p class="label">دوار الساعة – شارع تل أبيض</p><p class="label">يعرض للراكب للتعرف على الحافلة فقط.</p><button class="secondary" onclick="alert('هذه معاينة؛ QR الإنتاجي يصدره الخادم.')">عرض تعليمات QR</button></div></div></section>
+<section class="card"><div class="row"><b>آخر عمليات الدفع</b><span class="label">تجريبية</span></div><div class="item row"><span>بطاقة / NFC · 10:42</span><span class="badge">ناجحة</span></div><div class="item row"><span>QR راكب · 10:40</span><span class="badge">ناجحة</span></div><div class="item row"><span>QR راكب · 10:38</span><span class="badge">ناجحة</span></div></section>
+<section class="card"><div class="row"><b>إجراءات الوردية</b><span class="label">السائق</span></div><button class="full" onclick="alert('محاكاة فقط: لا يتم إنشاء عملية مالية.')">اختبار عرض رسالة الدفع</button><div style="height:8px"></div><button class="full danger" onclick="endShift()">إنهاء الوردية</button></section>
+</main>
+<section id="login" style="padding:20px"><div class="card"><h2>دخول السائق</h2><label>اسم المستخدم</label><input value="driver-001"><label>كلمة المرور</label><input type="password" placeholder="أدخل كلمة المرور"><button class="full" onclick="alert('نموذج دخول توضيحي فقط؛ لا توجد مصادقة حقيقية هنا.')">تسجيل الدخول التجريبي</button></div></section>
+<nav><span onclick="showTab('dashboard')">الرئيسية</span><span onclick="alert('قسم الرحلات قيد الربط')">الرحلات</span><span onclick="alert('قسم الحساب قيد الربط')">حسابي</span><span onclick="showTab('login')">خروج</span></nav>
+<div class="note">معاينة واجهة فقط. الأرقام والرمز تجريبية، ولا يوجد اتصال بخادم أو QR دفع حقيقي أو خصم مالي.</div>
+</div>
+<script>
+function showTab(id){document.getElementById('dashboard').style.display=id==='dashboard'?'block':'none';document.getElementById('login').style.display=id==='login'?'block':'none'}
+function endShift(){if(confirm('إنهاء الوردية التجريبية؟')){document.querySelector('.pill').textContent='○ الوردية مغلقة';alert('تم تغيير حالة العرض فقط. لم يتم إرسال طلب للخادم.')}} 
+</script></body></html>
