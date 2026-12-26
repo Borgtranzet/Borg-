@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#e87519"><title>BORJ PAY - معاينة الجهاز</title>
+<style>
+:root{--orange:#e87519;--cream:#f4ead8;--green:#15583f;--gold:#bd984b;--ink:#24372e;--red:#a92d27}
+*{box-sizing:border-box}body{margin:0;background:#262b2a;font-family:Tahoma,Arial,sans-serif;color:var(--ink);display:flex;justify-content:center;min-height:100vh}
+.device{width:min(100%,430px);min-height:100vh;background:var(--orange);padding:12px 10px 18px;display:flex;flex-direction:column;gap:10px}
+.brand{color:white;display:flex;justify-content:space-between;align-items:center;font-weight:bold;font-size:19px;padding:4px 5px}
+.screen{background:var(--cream);border:5px solid #d45e0e;border-radius:17px;min-height:570px;padding:15px 13px;display:flex;flex-direction:column;gap:12px;box-shadow:inset 0 0 0 1px #fff}
+.top{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #d8c8a9;padding-bottom:9px;font-size:12px;color:#52675b}
+h1{font-size:24px;color:var(--green);text-align:center;margin:5px 0}
+.route{background:#e5dcc8;border-radius:10px;padding:10px;text-align:center;color:var(--green);font-weight:bold}
+.fare{text-align:center;color:var(--green);font-size:31px;font-weight:bold;margin:4px}
+.panel{background:#fffaf0;border:1px solid #d6c7a8;border-radius:12px;padding:13px;text-align:center}
+.state{font-size:20px;font-weight:bold;color:var(--green);margin:6px}
+.bigcheck{font-size:54px;color:#19834e;font-weight:bold}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.metric{background:#e5dcc8;border-radius:9px;padding:10px;text-align:center}.metric b{display:block;font-size:20px;color:var(--green);margin-top:5px}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button{border:0;border-radius:10px;padding:13px 8px;font-size:15px;font-weight:bold;background:var(--green);color:white;cursor:pointer}
+button.alt{background:#fffaf0;color:var(--green);border:1px solid var(--gold)}
+button.warn{background:var(--red)}button:disabled{opacity:.45}
+.footer{margin-top:auto;background:var(--green);color:#fff;border-radius:10px;padding:10px;text-align:center;font-size:12px}
+.note{font-size:11px;color:#52675b;text-align:center;line-height:1.6}
+.settings{display:flex;gap:8px;align-items:center;justify-content:center;font-size:12px}
+select,input{font:inherit;padding:8px;border:1px solid #b9aa8c;border-radius:8px;background:#fffaf0;color:#24372e;max-width:100%}
+</style></head>
+<body><main class="device">
+<div class="brand"><span>▣ BORJ PAY</span><span>جهاز النقل الداخلي</span></div>
+<section class="screen">
+<div class="top"><span id="clock">--:--</span><span>SIM 4G ● متصل تجريبياً</span></div>
+<div class="route">الخط: دوار الساعة – الفردوس<br><small>الموقف الحالي: دوار الساعة</small></div>
+<div id="waiting" class="panel">
+<div style="font-size:42px">◉ ▦</div><h1>مرحباً بكم</h1>
+<div class="state">قرّب البطاقة أو امسح رمز QR</div>
+<div class="fare">30 <small style="font-size:14px">ليرة جديدة</small></div>
+<div class="note">NFC للبطاقة • QR للدفع من الهاتف</div></div>
+<div id="success" class="panel" hidden>
+<div class="bigcheck">✓</div><h1>تم الدفع بنجاح</h1>
+<div class="fare">30 ليرة سورية جديدة</div>
+<div class="metrics"><div class="metric">المبلغ المقتطع<b>30</b></div><div class="metric">الرصيد المتبقي<b id="remaining">120</b></div></div>
+<div class="state">شكراً لاستخدامكم BORJ Transit</div><div class="note">إيصال تجريبي: <span id="receipt">BRJ-DEMO-0001</span></div>
+</div>
+<div id="declined" class="panel" hidden><div style="font-size:48px;color:#a92d27">✕</div><h1 style="color:#a92d27">الرصيد غير كافٍ</h1><div class="state" style="color:#a92d27">يرجى شحن البطاقة أو استخدام طريقة أخرى</div></div>
+<div id="offline" class="panel" hidden><div style="font-size:44px;color:#bd7b22">!</div><h1>الجهاز غير جاهز</h1><div class="state">انقطع الاتصال، يرجى المحاولة لاحقاً</div></div>
+<div class="actions"><button onclick="showState('success')">محاكاة NFC مقبول</button><button class="alt" onclick="showState('success')">محاكاة QR مقبول</button><button class="warn" onclick="showState('declined')">محاكاة رفض</button><button class="alt" onclick="showState('offline')">محاكاة انقطاع الشبكة</button></div>
+<div class="settings"><label for="vol">الصوت 75%</label><input id="vol" type="range" min="0" max="100" value="75" style="width:95px"><span>العربية</span></div>
+<button class="alt" onclick="showState('waiting')">العودة إلى انتظار الراكب</button>
+<div class="footer">BORJ TRANSIT • الرقة<br>واجهة عربية • NFC + QR • SIM</div>
+</section>
+<div class="note" style="color:#fff">معاينة تفاعلية فقط: لا تتصل بقارئ NFC أو كاميرا QR أو خادم مالي، ولا تنفذ خصماً حقيقياً.</div>
+</main>
+<script>
+const messages={success:'تم الدفع بنجاح، شكراً لاستخدامكم برج للنقل',declined:'عذراً، رصيد البطاقة غير كافٍ',offline:'الجهاز غير جاهز، انقطع الاتصال، يرجى المحاولة لاحقاً',waiting:'مرحباً بكم، يرجى تمرير البطاقة أو مسح رمز QR'};
+function tone(ok){try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const c=new C(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.frequency.value=ok?880:260;g.gain.value=.12;o.start();o.stop(c.currentTime+(ok?.14:.28));}catch(e){}}
+function speak(text){try{if(!('speechSynthesis'in window))return; speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='ar-SA';u.rate=.92;u.volume=Number(document.getElementById('vol').value)/100;speechSynthesis.speak(u);}catch(e){}}
+function showState(s){['waiting','success','declined','offline'].forEach(x=>document.getElementById(x).hidden=x!==s);if(s==='success'){document.getElementById('receipt').textContent='BRJ-DEMO-'+String(Math.floor(1000+Math.random()*9000));tone(true)}else if(s==='declined'||s==='offline')tone(false);speak(messages[s]);if(s==='success')setTimeout(()=>{if(!document.getElementById('success').hidden)showState('waiting')},4500)}
+function tick(){document.getElementById('clock').textContent=new Date().toLocaleTimeString('ar-SY',{hour:'2-digit',minute:'2-digit'})}tick();setInterval(tick,1000);
+</script></body></html>
