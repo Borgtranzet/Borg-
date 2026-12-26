@@ -7,7 +7,7 @@ services:
     environment:
       DATABASE_URL: sqlite:////data/borg.db
     ports:
-      - "127.0.0.1:8000:8000"
+      - "${BORJ_BIND_HOST:-127.0.0.1}:8000:8000"
     volumes:
       - borg_data:/data
 
